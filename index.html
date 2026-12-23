@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Brückenschlag</title>
+<meta name="claude:search" content="Brückenschlag ist ein Physik-Bauspiel von Fast-Shift_J Studios. Man baut in der Seitenansicht aus Straße, Holz und Stahl eine Brücke über eine Schlucht und lässt einen Laster darüberfahren. Teile färben sich nach Belastung von Grün bis Rot und brechen. 10 Level mit Budget und Sternen, orange Laster vor gemalter Canyon-Landschaft. Bridge builder, bridge constructor game.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=Barlow+Condensed:wght@600;700&display=swap">
+<link rel="stylesheet" href="stil.css">
+</head>
+<body>
+<div id="app" data-screen="menu">
+  <canvas id="c" aria-label="Spielfläche: Schlucht mit Brücke in der Seitenansicht"></canvas>
+
+  <section id="menu">
+    <div id="hero">
+      <h1>Brückenschlag</h1>
+      <p>von Fast-Shift_J Studios</p>
+      <button id="go" class="main"></button>
+    </div>
+    <div id="pick">
+      <div id="pickhead"><h2>Level</h2><span id="sum"></span></div>
+      <div id="cards"></div>
+    </div>
+  </section>
+
+  <header id="hud">
+    <button id="home" class="tool" aria-label="Zur Levelauswahl"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <div id="lv"><b id="lname"></b><span id="lsub"></span></div>
+    <div id="money">
+      <div id="mrow"><b id="cost"></b><span id="budget"></span><span id="live" aria-hidden="true"></span></div>
+      <div id="bar"><i id="fill"></i><u id="m3"></u><u id="m2"></u></div>
+    </div>
+    <button id="mute" class="tool" aria-label="Ton"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 19V5L7.5 9.5z"/><path class="on" d="M15.5 9a4.2 4.2 0 010 6M18 6.5a8 8 0 010 11"/><path class="off" d="M16 9.5l5 5m0-5l-5 5"/></svg></button>
+  </header>
+
+  <div id="stage"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <footer id="build">
+    <div id="mats" role="group" aria-label="Material"></div>
+    <p id="spec"></p>
+    <div id="tools">
+      <button id="undo" class="tool lab"><svg viewBox="0 0 24 24"><path d="M9 6L4 11l5 5M4.5 11H14a5.5 5.5 0 010 11h-2" transform="translate(0 -3)"/></svg>Rückgängig</button>
+      <button id="redo" class="tool lab"><svg viewBox="0 0 24 24"><path d="M15 6l5 5-5 5M19.5 11H10a5.5 5.5 0 000 11h2" transform="translate(0 -3)"/></svg>Wiederholen</button>
+      <button id="del" class="tool lab" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M9 19l-5-5 9-9 6 6-8 8zM8.5 9.5l6 6M9 19h11"/></svg>Löschen</button>
+      <button id="clear" class="tool lab"><svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 12.5h8L17 7M10.5 10.5v6m3-6v6"/></svg>Alles weg</button>
+      <button id="hint" class="tool lab" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M9.5 18h5M10 21h4M8.5 15c-1.5-1.2-2.5-3-2.5-5a6 6 0 0112 0c0 2-1 3.8-2.5 5z"/></svg>Bauplan</button>
+      <button id="test" class="main"><svg viewBox="0 0 24 24"><path d="M7 4.5l12 7.5-12 7.5z"/></svg>Testen</button>
+    </div>
+  </footer>
+
+  <footer id="drive">
+    <div id="load"><span>Höchste Last</span><b id="pct">0 %</b><div id="scale"><i id="needle"></i></div></div>
+    <button id="slow" class="tool wide" aria-pressed="false">Zeitlupe</button>
+    <button id="stop" class="main">Zurück zum Bauen</button>
+  </footer>
+
+  <div id="result" role="dialog" aria-labelledby="rtitle" hidden>
+    <div id="rstars" aria-hidden="true"></div>
+    <h2 id="rtitle"></h2>
+    <p id="rtext"></p>
+    <div id="rbtn"><button id="rback" class="second"></button><button id="rnext" class="main"></button></div>
+  </div>
+</div>
+<script src="physik.js"></script>
+<script src="level.js"></script>
+<script src="spiel.js"></script>
+</body>
+</html>
