@@ -8,4 +8,4 @@ LEVELS.forEach((L, i) => {
   const ok = r.ok && !r.broken && c <= L.three && legal && okBare && order; if (!ok) bad++;
   console.log(`${ok ? 'ok    ' : 'FEHLER'} ${i + 1} ${L.name}: ${r.state}, Brüche ${r.broken}, höchste Last ${(r.peak * 100).toFixed(0)} %, Kosten ${c} (3★ ${L.three}, 2★ ${L.two}, Budget ${L.budget}), erlaubt ${legal}, nur Straße scheitert ${okBare}`);
 });
-console.log(bad ? bad + ' Level fehlerhaft' : 'Alle 10 Level sind mit 3 Sternen schaffbar'); process.exit(bad ? 1 : 0);
+console.log(bad ? bad + ' Level fehlerhaft' : 'Alle ' + LEVELS.length + ' Level sind mit 3 Sternen schaffbar'); process.exit(bad ? 1 : 0);

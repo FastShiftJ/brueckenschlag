@@ -11,14 +11,15 @@ const stars = n => [1, 2, 3].map(i => `<svg viewBox="0 0 24 24" class="${i <= n 
 
 /* ---------- Spielstand ---------- */
 const KEY = 'brueckenschlag.v1';
-let save = { done: {}, builds: {}, last: 0, muted: false };
+let save = { done: {}, builds: {}, last: 0, muted: false, sand: LEVELS.SAND };
+const legal = (l, q) => l.mats.includes(q[4]) && P.beamLen(q) > 0 && P.beamLen(q) <= MATS[q[4]].max && P.buildable(l, q[0], q[1]) && P.buildable(l, q[2], q[3]) && !P.blocked(l, q);
 const adopt = s => {
   if (!s || typeof s !== 'object') return;
-  for (const L of LEVELS) {
+  save.sand = LEVELS.tidy(s.sand || LEVELS.SAND);
+  for (const L of [...LEVELS, LEVELS.sandLevel(save.sand)]) {
     const d = s.done && s.done[L.id], b = s.builds && s.builds[L.id];
     if (d && d.stars >= 1 && d.stars <= 3 && d.cost > 0) save.done[L.id] = { stars: d.stars | 0, cost: +d.cost };
-    if (Array.isArray(b)) save.builds[L.id] = b.filter(q => Array.isArray(q) && q.slice(0, 4).every(Number.isInteger) && L.mats.includes(q[4])
-      && P.beamLen(q) > 0 && P.beamLen(q) <= MATS[q[4]].max && P.buildable(L, q[0], q[1]) && P.buildable(L, q[2], q[3]));
+    if (Array.isArray(b)) save.builds[L.id] = b.filter(q => Array.isArray(q) && q.slice(0, 4).every(Number.isInteger) && legal(L, q));
   }
   save.last = clamp(s.last | 0, 0, LEVELS.length - 1); save.muted = !!s.muted;
 };
@@ -33,7 +34,7 @@ let screen = 'menu', li = 0, L = LEVELS[0], beams = [], undo = [], redo = [], ma
 let world = null, acc = 0, ts = 1, slowUntil = 0, manual = false, endAt = 0, peaks = {}, firstKey = null, parts = [], shake = 0;
 let sel = null, act = null, hover = null, cam = { x: 0, y: 0, s: 20 }, view = { x: 0, y: 0, w: 1, h: 1 }, free = false;
 let W = 0, Hh = 0, dpr = 1, layer = null, layerKey = '', clock = 0, pointers = new Map(), pinch = null, attract = null;
-let loadShown = 0;
+let loadShown = 0, replay = null, said = '';
 
 /* ---------- Ton ---------- */
 let ac = null, hum = null;
@@ -170,11 +171,23 @@ function ground(g, l, C) {
   g.restore();
 }
 function water(g, l, t) {
-  const w = l.gap * CELL, y = -(-l.depth + (l.water == null ? 2.2 : l.water)), n = SKIES[l.sky].night, a = 1.6;
-  g.fillStyle = n ? 'rgba(48,84,120,.82)' : 'rgba(58,132,146,.8)'; g.beginPath(); g.moveTo(.1 + a * .55, l.depth + .1);
-  const x0 = .7, x1 = w - .7; g.lineTo(x0, y); for (let x = x0; x <= x1; x += .8) g.lineTo(x, y + .07 * Math.sin(x * 1.3 + t * 1.6)); g.lineTo(x1, y); g.lineTo(w - a, l.depth + .1); g.lineTo(a, l.depth + .1); g.fill();
+  const w = l.gap * CELL, y = world ? -world.water : -waterOf(l), n = SKIES[l.sky].night, a = 1.6;
+  g.fillStyle = n ? 'rgba(48,84,120,.82)' : 'rgba(58,132,146,.8)'; const low = 1.5 - Math.min(0, (l.rise || 0) * CELL, ...l.anchors.map(p => p[1] * CELL)), x0 = y > low ? a * (y - low) / (l.depth - low) : 0, x1 = w - x0; // Ufer folgt der Felswand
+  g.beginPath(); g.moveTo(a, l.depth + .1); if (y < low) g.lineTo(0, low); g.lineTo(x0, y); for (let x = x0; x <= x1; x += .8) g.lineTo(x, y + .07 * Math.sin(x * 1.3 + t * 1.6)); g.lineTo(x1, y); if (y < low) g.lineTo(w, low); g.lineTo(w - a, l.depth + .1); g.fill();
   g.strokeStyle = 'rgba(255,255,255,.5)'; g.lineWidth = .09; g.lineCap = 'round';
   for (let i = 0; i < w / 3; i++) { const x = 1.6 + i * 3 + Math.sin(t * .4 + i * 2) * .5, yy = y + .35 + (i % 3) * .4; if (x < w - 3) { g.beginPath(); g.moveTo(x, yy); g.lineTo(x + 1, yy); g.stroke(); } }
+}
+const waterOf = l => -l.depth + (l.water == null ? 2.2 : l.water);
+function ship(g, l) { // Segelschiff von vorn, fährt auf den Betrachter zu
+  const s = l.ship; let k = 1, a = .32;
+  if (world) { const t = world.t; if (t < world.tOpen) { k = .25; } else k = t < world.tPass ? lerp(.25, .85, (t - world.tOpen) / (world.tPass - world.tOpen)) : t < world.tClose ? lerp(.85, 1.05, (t - world.tPass) / 3) : 1.05 + (t - world.tClose) * .22; a = clamp(1 - (t - world.tClose) / 1.8, 0, 1); }
+  if (a <= 0) return;
+  const y = world ? -world.water : -waterOf(l), h = s.h + (world ? -world.water : y) , w = s.w; g.save(); g.globalAlpha = a; g.translate(s.x * CELL, y + (world ? .05 * Math.sin(clock * 1.5) : 0)); g.scale(k, k); if (world) g.rotate(.02 * Math.sin(clock * 1.2));
+  g.fillStyle = '#251a2c'; g.fillRect(-.09, -h, .18, h); g.fillRect(-w * .85, -h * .86, w * 1.7, .12); g.fillRect(-w * .9, -h * .52, w * 1.8, .12);
+  g.fillStyle = '#fbf1e6'; for (const [t, b, q] of [[.85, .56, .8], [.51, .24, .86]]) { g.beginPath(); g.moveTo(-w * q, -h * t); g.lineTo(w * q, -h * t); g.quadraticCurveTo(w * q * 1.12, -h * (t + b) / 2, w * q * .9, -h * b); g.quadraticCurveTo(0, -h * b - .3, -w * q * .9, -h * b); g.quadraticCurveTo(-w * q * 1.12, -h * (t + b) / 2, -w * q, -h * t); g.fill(); }
+  g.fillStyle = '#FF7A1A'; poly(g, [[.09, -h], [.95, -h + .25], [.09, -h + .5]]); g.fill(); g.beginPath(); g.arc(0, -h * .37, w * .3, 0, 7); g.fill();
+  g.fillStyle = '#251a2c'; g.beginPath(); g.moveTo(-w, -1.35); g.lineTo(w, -1.35); g.quadraticCurveTo(w * .75, .5, 0, .6); g.quadraticCurveTo(-w * .75, .5, -w, -1.35); g.fill(); g.fillStyle = '#8f5526'; g.beginPath(); g.moveTo(-w * .92, -1.25); g.lineTo(w * .92, -1.25); g.quadraticCurveTo(w * .68, .4, 0, .5); g.quadraticCurveTo(-w * .68, .4, -w * .92, -1.25); g.fill();
+  g.fillStyle = '#6d3d1c'; g.fillRect(-.08, -1.25, .16, 1.75); g.fillStyle = '#f0c58f'; g.fillRect(-w * .9, -1.25, w * 1.8, .14); g.restore();
 }
 function boat(g, l, t) {
   const y = l.depth - l.water + .1 + .06 * Math.sin(t * 1.4), x = l.gap * CELL * .62; g.save(); g.translate(x, y); g.rotate(.015 * Math.sin(t));
@@ -184,16 +197,27 @@ function boat(g, l, t) {
 }
 
 /* ---------- Bauteile ---------- */
-const THICK = { road: .32, wood: .27, steel: .24 };
-function drawBeam(g, x0, y0, x1, y1, m, col, broken) { // broken: 1 = Ende b gebrochen, -1 = Ende a
+const THICK = { road: .32, wood: .27, steel: .24, rope: .1, push: .34, pull: .34 }, TINT = { road: '#4a4252', wood: '#b9793f', steel: '#93a7b8', rope: '#e6cf9a', push: '#e9bd3f', pull: '#58b3ad' };
+function rope(g, x0, y0, x1, y1, col, len) { // lockeres Seil hängt durch
+  const d = Math.hypot(x1 - x0, y1 - y0), sag = len > d ? Math.sqrt(.375 * (len * len - d * d)) : 0; g.lineCap = 'round';
+  for (const [c, w] of [['#251a2c', .2], [col || TINT.rope, .11]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(x0, -y0); g.quadraticCurveTo((x0 + x1) / 2, -(y0 + y1) / 2 + sag * 2, x1, -y1); g.stroke(); }
+}
+function cylinder(g, len, m, col, rest) { // Rohr und Kolbenstange
+  const t = .17, body = Math.min(len * .92, (rest || len) * (m === 'push' ? .62 : .38)); g.fillStyle = '#251a2c'; g.fillRect(0, -.11, len, .22); g.fillStyle = '#e8edf0'; g.fillRect(0, -.06, len, .12);
+  g.fillStyle = '#251a2c'; g.fillRect(.1, -t - .06, body, t * 2 + .12); g.fillStyle = col || TINT[m]; g.fillRect(.16, -t, body - .12, t * 2); g.fillStyle = 'rgba(255,255,255,.4)'; g.fillRect(.16, -t, body - .12, .07);
+  g.strokeStyle = '#251a2c'; g.lineWidth = .07; const c = body / 2, s = m === 'push' ? 1 : -1; g.beginPath(); for (const d of [-1, 1]) { const x = c + d * .3; g.moveTo(x - d * s * .08, -.1); g.lineTo(x + d * s * .08, 0); g.lineTo(x - d * s * .08, .1); } g.stroke();
+}
+function drawBeam(g, x0, y0, x1, y1, m, col, broken, rest) { // broken: 1 = Ende b gebrochen, -1 = Ende a
+  if (m === 'rope') return rope(g, x0, y0, x1, y1, col, rest || 0);
   const dx = x1 - x0, dy = y1 - y0, len = Math.sqrt(dx * dx + dy * dy), t = THICK[m] / 2;
   g.save(); g.translate(x0, -y0); g.rotate(-Math.atan2(dy, dx));
+  if (MATS[m].move && !broken) { cylinder(g, len, m, col, rest); g.restore(); return; }
   const a = broken === -1, b = broken === 1;
   const shape = e => { g.beginPath(); g.moveTo(0, -t - e);
     if (b) { g.lineTo(len - .1, -t - e); g.lineTo(len + .16, -t * .4); g.lineTo(len - .14, 0); g.lineTo(len + .1, t * .5); g.lineTo(len - .2, t + e); } else { g.lineTo(len, -t - e); g.lineTo(len, t + e); }
     g.lineTo(0, t + e); if (a) { g.lineTo(.18, t * .4); g.lineTo(-.14, 0); g.lineTo(.12, -t * .5); } g.closePath(); };
   shape(.06); g.fillStyle = '#251a2c'; g.fill(); shape(0);
-  g.fillStyle = col || (m === 'road' ? '#4a4252' : m === 'wood' ? '#b9793f' : '#93a7b8'); g.fill();
+  g.fillStyle = col || TINT[m]; g.fill();
   if (m === 'road') { if (col) { g.fillStyle = '#3a3340'; g.fillRect(0, -t, len, t * .75); } g.fillStyle = '#efe4d6'; for (let x = .35; x < len - .5; x += 1.3) g.fillRect(x, -t + .06, .6, .06); }
   else if (m === 'wood') { g.fillStyle = 'rgba(255,255,255,.28)'; g.fillRect(.1, -t, len - .2, .06); g.strokeStyle = 'rgba(60,25,10,.38)'; g.lineWidth = .035; g.beginPath(); g.moveTo(.3, .02); g.lineTo(len * .55, .04); g.moveTo(len * .4, -.05); g.lineTo(len - .3, -.03); g.stroke(); }
   else { g.fillStyle = 'rgba(255,255,255,.45)'; g.fillRect(0, -t, len, .06); g.fillStyle = 'rgba(20,20,40,.4)'; g.fillRect(0, -.035, len, .07); g.fillRect(0, t - .04, len, .04); }
@@ -239,7 +263,31 @@ function truck(g, w, al) {
     frame(3, 6, 1.6, () => { g.fillStyle = '#251a2c'; rr(g, -13, 1.2, 11.1, 2.95, .14); g.fillStyle = '#fbf1e6'; rr(g, -12.93, 1.27, 10.96, 2.8, .1); g.fillStyle = '#FF7A1A'; g.fillRect(-12.93, -1.75, 10.96, .48); g.fillStyle = '#e2d2c6'; for (let i = 1; i < 9; i++) g.fillRect(-12.93 + i * 1.22, -4, .04, 2.2);
       g.fillStyle = '#33263d'; g.font = '700 1.1px Barlow,sans-serif'; g.textAlign = 'center'; g.fillText('Fast-Shift_J Studios', -7.45, -2.5); g.fillStyle = '#251a2c'; g.fillRect(-12.2, -1.3, 2.6, .35); });
   }
-  V.nodes.forEach((q, i) => { if (q.wheel) { const p = n(i); wheel(g, p.x, p.y, p.r, p.a); } });
+  if (kind === 'ice') frame(2, 3, 1.6, () => {
+    g.fillStyle = '#251a2c'; rr(g, -4.16, .5, 3.4, 2.32, .2); g.fillStyle = '#ffd9e3'; rr(g, -4.1, .56, 3.28, 2.2, .16); g.fillStyle = '#fff'; g.fillRect(-4.1, -1.1, 3.28, .54); g.fillStyle = '#5c4660'; g.fillRect(-3.5, -2.2, 1.9, .95); g.fillStyle = '#fff2d8'; g.fillRect(-3.4, -2.1, 1.7, .75);
+    g.fillStyle = '#a96c34'; g.fillRect(-2.75, -1.75, .12, .4); for (let i = 0; i < 7; i++) { g.fillStyle = i % 2 ? '#fff' : '#ef5d7d'; g.beginPath(); g.moveTo(-3.7 + i * .33, -2.5); g.lineTo(-3.37 + i * .33, -2.5); g.lineTo(-3.37 + i * .33, -2.12); g.arc(-3.535 + i * .33, -2.12, .165, 0, 3.15); g.fill(); }
+    g.fillStyle = '#251a2c'; poly(g, [[-3, -4.1], [-1.75, -4.1], [-2.37, -2.7]]); g.fill(); g.fillStyle = '#e0a052'; poly(g, [[-2.9, -4], [-1.85, -4], [-2.37, -2.82]]); g.fill();
+    for (const [x, y, c] of [[-2.7, 4.2, '#ff9fb6'], [-2.05, 4.2, '#fff1c9'], [-2.38, 4.62, '#8a5a44']]) { g.fillStyle = '#251a2c'; g.beginPath(); g.arc(x, -y, .43, 0, 7); g.fill(); g.fillStyle = c; g.beginPath(); g.arc(x, -y, .37, 0, 7); g.fill(); } cab(g, -.85, .95, 2.35); });
+  if (kind === 'bus') frame(2, 3, 1.8, () => {
+    g.fillStyle = '#251a2c'; rr(g, -8.06, .44, 10.12, 3.02, .4); g.fillStyle = '#FF7A1A'; rr(g, -8, .5, 10, 2.9, .34); g.fillStyle = '#fbf1e6'; g.fillRect(-8, -1.5, 10, .28); g.fillStyle = '#d95d08'; g.fillRect(-7.7, -.86, 9.5, .36);
+    for (let i = 0; i < 6; i++) { g.fillStyle = '#bfe4ea'; rr(g, -7.6 + i * 1.38, 1.75, 1.2, 1.15, .1); g.fillStyle = ['#7a4b3a', '#d9a27c', '#4b3040', '#c98a5c', '#8b5a44', '#e3b592'][i]; g.beginPath(); g.arc(-7 + i * 1.38, -2.2, .23, 0, 7); g.fill(); g.fillStyle = ['#4d7a9c', '#ef5d7d', '#e9bd3f', '#58b3ad', '#8a86bd', '#6d9a72'][i]; g.fillRect(-7.28 + i * 1.38, -1.98, .56, .23); }
+    g.fillStyle = '#bfe4ea'; rr(g, .8, 1.45, 1.1, 1.5, .16); g.fillStyle = '#3b2a35'; g.beginPath(); g.arc(1.2, -2.15, .22, 0, 7); g.fill(); g.fillStyle = '#fff3c4'; rr(g, 1.75, .8, .25, .26, .05); g.fillStyle = '#33263d'; g.font = '700 .42px Barlow,sans-serif'; g.textAlign = 'center'; g.fillText('Fast-Shift_J Linie 12', -3, -3.02); });
+  if (kind === 'tank') frame(5, 6, 1.5, () => {
+    g.fillStyle = '#251a2c'; g.fillRect(-.9, -2.62, 4.3, .26); rr(g, 3.1, 2.3, .5, .38, .06); g.fillStyle = '#7e8b5c'; g.fillRect(-.9, -2.56, 4.1, .14); g.fillStyle = '#251a2c'; poly(g, [[-3.9, -1.75], [-3.5, -3], [-1.2, -3.05], [-.3, -1.75]]); g.fill(); g.fillStyle = '#7e8b5c'; poly(g, [[-3.75, -1.8], [-3.42, -2.92], [-1.25, -2.97], [-.45, -1.8]]); g.fill(); g.fillStyle = '#9dab77'; g.fillRect(-3.3, -2.97, 2, .12); g.fillStyle = '#5f6b45'; rr(g, -2.9, 2.95, 1, .22, .08);
+    g.fillStyle = '#251a2c'; poly(g, [[-5.4, -1], [-5.2, -1.85], [.4, -1.85], [1.3, -1]]); g.fill(); g.fillStyle = '#6e7b4e'; poly(g, [[-5.25, -1], [-5.1, -1.78], [.36, -1.78], [1.12, -1]]); g.fill(); g.fillStyle = '#FF7A1A'; g.font = `1.1px Barlow,sans-serif`; poly(g, [[-2.6, -2.7], [-2.2, -2.45], [-2.6, -2.15]]); g.fill();
+    g.fillStyle = '#251a2c'; rr(g, -5.35, 0, 6.3, 1.22, .6); g.fillStyle = '#4a4252'; rr(g, -5.2, .13, 6, .96, .48); });
+  if (kind === 'herd') [0, 4, 8, 12].forEach((o, i) => {
+    const k = i === 2 ? .6 : 1, F = n(o), B = n(o + 1), P2 = n(o + 2), Q = n(o + 3), ph = F.a * .55 / k, skin = ['#8f8a9c', '#9c93a0', '#aaa3b0', '#857f93'][i], dark = '#6d667c';
+    g.lineCap = 'round'; const leg = (top, foot, sw, c) => { const x = foot.x + Math.sin(sw) * .32 * k, y = foot.y - .3 + Math.max(0, Math.cos(sw)) * .16 * k; for (const [col, w] of [['#251a2c', .62], [c, .5]]) { g.strokeStyle = col; g.lineWidth = w * k; g.beginPath(); g.moveTo(top.x, -top.y + .2 * k); g.lineTo(x, -y - .3 * k); g.stroke(); } };
+    leg(P2, F, ph + 3.1, dark); leg(Q, B, ph + 1.5, dark); leg(P2, F, ph, skin); leg(Q, B, ph + 4.6, skin);
+    g.save(); g.translate((P2.x + Q.x) / 2, -(P2.y + Q.y) / 2); g.rotate(-Math.atan2(P2.y - Q.y, P2.x - Q.x)); g.scale(k, k); const sw = Math.sin(ph * .5) * .12;
+    g.strokeStyle = '#251a2c'; g.lineWidth = .1; g.beginPath(); g.moveTo(-1.5, -.3); g.quadraticCurveTo(-1.95, .1, -1.8 + sw, .7); g.stroke();
+    const blob = (x, y, a, b, c, w = .07) => { g.fillStyle = '#251a2c'; g.beginPath(); g.ellipse(x, y, a + w, b + w, 0, 0, 7); g.fill(); g.fillStyle = c; g.beginPath(); g.ellipse(x, y, a, b, 0, 0, 7); g.fill(); };
+    for (const [c, w] of [['#251a2c', .52], [skin, .38]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(1.95, -.55); g.quadraticCurveTo(2.75, -.1, 2.45 + sw, 1.05); g.stroke(); }
+    blob(0, -.3, 1.62, 1.05, skin); g.fillStyle = '#FF7A1A'; g.beginPath(); g.ellipse(-.15, -.62, .85, .74, 0, 3.3, 6.12); g.fill(); blob(1.6, -.75, .72, .7, skin); g.fillStyle = skin; g.fillRect(.8, -1, .7, .9); blob(1.2, -.65, .48, .66, i % 2 ? '#b9aeb9' : '#aba0b0');
+    g.fillStyle = '#251a2c'; g.beginPath(); g.arc(1.98, -.88, .08, 0, 7); g.fill(); if (k === 1) { g.strokeStyle = '#fff6e4'; g.lineWidth = .13; g.beginPath(); g.moveTo(1.95, -.3); g.quadraticCurveTo(2.3, .1, 2.65, -.1); g.stroke(); } g.restore();
+  });
+  if (kind !== 'herd') V.nodes.forEach((q, i) => { if (q.wheel) { const p = n(i); wheel(g, p.x, p.y, p.r, p.a); } });
 }
 
 /* ---------- Szene ---------- */
@@ -247,16 +295,18 @@ const at = (n, al) => [lerp(n.px, n.x, al), lerp(n.py, n.y, al)];
 function scene(g, big) {
   const l = world ? world.level : L; g.save(); world2(g); g.lineJoin = 'round';
   if (l.id === 'schiff') boat(g, l, clock);
+  if (l.ship && (!world || world.t < world.tClose - 1.2)) ship(g, l);
   if (world) {
     const al = clamp(acc / P.H, 0, 1);
     for (const pass of [0, 1]) for (const b of world.beams) if (!b.dead && (b.mat === 'road') === !!pass) {
       const [x0, y0] = at(world.nodes[b.a], al), [x1, y1] = at(world.nodes[b.b], al);
-      drawBeam(g, x0, y0, x1, y1, b.mat, b.half ? '#8b5a55' : heat(b.s), b.half ? b.end : 0);
+      drawBeam(g, x0, y0, x1, y1, b.mat, b.half ? '#8b5a55' : heat(b.s), b.half ? b.end : 0, b.slack ? b.L0 : b.rest);
     }
     for (let i = 0; i < world.vStart; i++) { const n = world.nodes[i], [x, y] = at(n, al); drawNode(g, x, y, n.fixed); }
     truck(g, world, al);
     for (const p of parts) { g.globalAlpha = clamp(p.life / p.max * 1.6, 0, 1); g.fillStyle = p.c; g.save(); g.translate(p.x, -p.y); g.rotate(p.a); if (p.round) { g.beginPath(); g.arc(0, 0, p.s, 0, 7); g.fill(); } else g.fillRect(-p.s, -p.s * .25, p.s * 2, p.s * .5); g.restore(); } g.globalAlpha = 1;
   } else builder(g, l, big);
+  if (world && l.ship && world.t >= world.tClose - 1.2) ship(g, l);
   water(g, l, clock); g.restore();
 }
 const nodeSet = () => { const s = new Map(L.anchors.map(a => [a.join(), true])); for (const b of beams) { for (const k of [b[0] + ',' + b[1], b[2] + ',' + b[3]]) if (!s.has(k)) s.set(k, false); } return s; };
@@ -267,13 +317,17 @@ function builder(g, l) {
     g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.strokeStyle = 'rgba(255,255,255,.2)'; g.lineWidth = .28; g.beginPath(); for (let i = -h; i < w; i += 1.4) { g.moveTo(x + i, y + h); g.lineTo(x + i + h, y); } g.stroke(); g.restore();
     g.fillStyle = '#fff'; g.font = `600 ${Math.max(.7, 14 * px)}px Barlow,sans-serif`; g.textAlign = 'center'; g.fillText('Hier frei lassen', x + w / 2, y + Math.max(1.4, 24 * px));
   }
+  const tag = (t, x, y, c = '#2a1f33', f = '#fff') => { const fs = Math.max(.55, 12.5 * px); g.font = `600 ${fs}px Barlow,sans-serif`; g.textAlign = 'center'; const w = g.measureText(t).width + fs; g.fillStyle = c; g.beginPath(); g.roundRect(x - w / 2, y - fs, w, fs * 1.6, fs * .35); g.fill(); g.fillStyle = f; g.fillText(t, x, y + fs * .15); };
+  if (l.ship) { const s = l.ship, x = s.x * CELL; g.setLineDash([.35, .3]); g.lineWidth = .1; g.strokeStyle = '#fff'; g.strokeRect(x - s.w, -s.h, s.w * 2, s.h - waterOf(l)); g.setLineDash([]); }
+  if (l.flood) { g.setLineDash([.5, .35]); g.lineWidth = .14; g.strokeStyle = '#7fd4e6'; g.beginPath(); g.moveTo(.2, -l.flood.to); g.lineTo(l.gap * CELL - .2, -l.flood.to); g.stroke(); g.setLineDash([]); tag('Hochwasser', l.gap * CELL * .5, -l.flood.to + Math.max(.9, 20 * px)); }
   const dots = grid();
   for (const [x, y] of dots) { const hot = reach && reach.some(t => t[0] === x && t[1] === y); g.fillStyle = hot ? '#fff' : 'rgba(255,255,255,.6)'; const r = Math.max(hot ? .13 : .06, (hot ? 3.4 : 1.7) * px); g.fillStyle = '#251a2c'; g.globalAlpha = hot ? .8 : .35; g.beginPath(); g.arc(x * CELL, -y * CELL, r + 1.1 * px, 0, 7); g.fill(); g.globalAlpha = reach && !hot ? .35 : 1; g.fillStyle = hot ? '#fff' : 'rgba(255,255,255,.85)'; g.beginPath(); g.arc(x * CELL, -y * CELL, r, 0, 7); g.fill(); g.globalAlpha = 1; }
-  if (plan) { g.setLineDash([.4, .3]); g.lineCap = 'butt'; for (const b of l.plan) { g.strokeStyle = '#fff'; g.lineWidth = .34; line(g, b); g.strokeStyle = b[4] === 'road' ? '#4a4252' : b[4] === 'wood' ? '#a35f24' : '#4d7a9c'; g.lineWidth = .2; line(g, b); } g.setLineDash([]); }
+  if (plan) { g.setLineDash([.4, .3]); g.lineCap = 'butt'; for (const b of l.plan) { g.strokeStyle = '#fff'; g.lineWidth = .34; line(g, b); g.strokeStyle = TINT[b[4]]; g.lineWidth = .2; line(g, b); } g.setLineDash([]); }
   for (const pass of [0, 1]) for (const b of beams) if ((b[4] === 'road') === !!pass) drawBeam(g, b[0] * CELL, b[1] * CELL, b[2] * CELL, b[3] * CELL, b[4], hover === P.keyOf(b) ? '#ff8d7d' : null);
   const target = act && act.type === 'beam' && act.to;
   if (target) { g.globalAlpha = .8; drawBeam(g, act.from[0] * CELL, act.from[1] * CELL, target[0] * CELL, target[1] * CELL, mat); g.globalAlpha = 1; drawNode(g, target[0] * CELL, target[1] * CELL, false, .26); }
   for (const [k, fix] of nodeSet()) { const [x, y] = k.split(',').map(Number); drawNode(g, x * CELL, y * CELL, fix); }
+  for (const [x, y] of l.latch || []) { g.fillStyle = '#fff'; g.fillRect(x * CELL - .05, -y * CELL - .6, .1, 1.2); tag('Trennstelle', x * CELL, -y * CELL + Math.max(1.4, 30 * px)); }
   if (from) { g.strokeStyle = '#FF7A1A'; g.lineWidth = Math.max(.12, 3 * px); g.beginPath(); g.arc(from[0] * CELL, -from[1] * CELL, Math.max(.55, 13 * px), 0, 7); g.stroke(); }
   g.textAlign = 'center'; const fs = Math.max(.5, 12.5 * px); // Spitzenlast der letzten Testfahrt
   for (const b of beams) { const k = P.keyOf(b), p = peaks[k]; if (p == null) continue; const first = firstKey === k; if (p < .6 && !first && cam.s < 34) continue;
@@ -284,8 +338,8 @@ const line = (g, b) => { g.beginPath(); g.moveTo(b[0] * CELL, -b[1] * CELL); g.l
 let gridFor = null, gridPts = [];
 const grid = () => { if (gridFor !== L) { gridFor = L; gridPts = []; for (let x = 0; x <= L.gap; x++) for (let y = -Math.ceil(L.depth / CELL); y <= L.top; y++) if (P.buildable(L, x, y)) gridPts.push([x, y]); } return gridPts; };
 function targets(from) {
-  const key = from.join() + mat + li; if (targets.k === key) return targets.v;
-  targets.k = key; return targets.v = grid().filter(p => { const b = [from[0], from[1], p[0], p[1], mat], d = P.beamLen(b); return d > 0 && d <= MATS[mat].max && !P.blocked(L, b); });
+  const key = from.join() + mat; if (targets.k === key && targets.l === L) return targets.v;
+  targets.k = key; targets.l = L; return targets.v = grid().filter(p => { const b = [from[0], from[1], p[0], p[1], mat], d = P.beamLen(b); return d > 0 && d <= MATS[mat].max && !P.blocked(L, b); });
 }
 
 function draw() {
@@ -294,8 +348,11 @@ function draw() {
     layer = layer || document.createElement('canvas'); if (layer.width !== cv.width || layer.height !== cv.height) { layer.width = cv.width; layer.height = cv.height; }
     const g = layer.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); landscape(g, world ? world.level : L); layerKey = key;
   }
-  const qx = shake ? Math.sin(clock * 61) * shake : 0, qy = shake ? Math.cos(clock * 47) * shake : 0;
-  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(layer, 0, 0); ctx.setTransform(dpr, 0, 0, dpr, qx * dpr, qy * dpr); scene(ctx);
+  const e = world && world.quake && !calm ? 1.6 : 0; let qx = shake ? Math.sin(clock * 61) * shake : 0, qy = shake ? Math.cos(clock * 47) * shake : 0; if (e) { qx -= world.qx * e; qy += world.qy * e; }
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(layer, 0, 0); if (e) ctx.drawImage(layer, qx * dpr, qy * dpr); ctx.setTransform(dpr, 0, 0, dpr, qx * dpr, qy * dpr); scene(ctx);
+  const gust = world ? world.wind : L.wind ? .5 : 0;
+  if (gust > .02 && !calm) { ctx.strokeStyle = '#fff'; ctx.lineCap = 'round'; ctx.lineWidth = 2; for (let i = 0; i < 22; i++) { const sp = 260 + i * 37 % 200, x = W + 120 - (clock * sp + i * 211) % (W + 260), y = view.y + (i * 97 % 100) / 100 * view.h * .8; ctx.globalAlpha = clamp(gust * .4, 0, .5); ctx.beginPath(); ctx.moveTo(x, y); ctx.bezierCurveTo(x + 25, y - 6, x + 45, y + 6, x + 70 + i % 4 * 12, y); ctx.stroke(); } ctx.globalAlpha = 1; }
+  if (replay) mark();
   if (world && screen === 'test' && ts < .6) { // Zeitlupe kenntlich machen
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.fillStyle = '#2a1f33'; const h = Math.min(26, view.h * .06) * clamp((.6 - ts) * 3, 0, 1); ctx.fillRect(0, view.y, W, h); ctx.fillRect(0, view.y + view.h - h, W, h + 1);
   }
@@ -315,12 +372,12 @@ let toastT = 0;
 const toast = (t, ms = 2600) => { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), ms); };
 const change = next => {
   next = P.normalize(next); if (JSON.stringify(next) === JSON.stringify(beams)) return false;
-  undo.push(beams); if (undo.length > 200) undo.shift(); redo = []; setBeams(next); return true;
+  undo.push({ b: beams, c: L.sand }); if (undo.length > 200) undo.shift(); redo = []; setBeams(next); return true;
 };
 const setBeams = b => {
   const old = new Map(beams.map(q => [P.keyOf(q), q[4]])); beams = b; const now = new Map(b.map(q => [P.keyOf(q), q[4]]));
   for (const k in peaks) if (now.get(k) !== old.get(k)) { delete peaks[k]; if (firstKey === k) firstKey = null; }
-  if (sel && !nodeSet().has(sel.join())) sel = null; hover = null; save.builds[L.id] = beams; store(); hudUpdate();
+  if (sel && !nodeSet().has(sel.join())) sel = null; hover = null; save.builds[L.id] = beams; if (L.sand) save.sand = L.sand; store(); hudUpdate();
 };
 const addBeam = (a, b) => {
   const q = [a[0], a[1], b[0], b[1], mat], had = beams.some(p => P.keyOf(p) === P.keyOf(q));
@@ -381,21 +438,21 @@ cv.addEventListener('wheel', e => { if (screen !== 'build') return; e.preventDef
 
 /* ---------- Anzeige ---------- */
 const hudUpdate = () => {
-  const c = P.totalCost(beams), over = c > L.budget; $('cost').textContent = eur(c); $('budget').textContent = 'von ' + eur(L.budget);
+  const c = P.totalCost(beams), over = c > L.budget; $('cost').textContent = eur(c); $('budget').textContent = L.sand ? 'ohne Budget' : 'von ' + eur(L.budget);
   $('cost').className = $('fill').className = over ? 'over' : ''; $('fill').style.width = Math.min(100, c / L.budget * 100) + '%';
-  $('live').className = 'st'; $('live').innerHTML = stars(starsFor(L, c)); $('money').title = `3 Sterne bis ${eur(L.three)}, 2 Sterne bis ${eur(L.two)}`;
+  $('live').className = 'st'; $('live').innerHTML = stars(starsFor(L, c)); $('money').title = L.sand ? '' : `3 Sterne bis ${eur(L.three)}, 2 Sterne bis ${eur(L.two)}`;
   $('m3').style.left = L.three / L.budget * 100 + '%'; $('m2').style.left = L.two / L.budget * 100 + '%';
   $('undo').disabled = !undo.length; $('redo').disabled = !redo.length; $('clear').disabled = !beams.length; $('test').disabled = !beams.length;
 };
 const matUpdate = () => {
-  $('mats').innerHTML = L.mats.map(m => `<button class="mat" id="mat-${m}" data-m="${m}" aria-pressed="${!del && m === mat}"><span>${MATS[m].name}<em>${MATS[m].price} €/m</em></span><i style="background:${m === 'road' ? '#4a4252;box-shadow:inset 0 2px #efe4d6' : m === 'wood' ? '#b9793f' : '#93a7b8'}"></i></button>`).join('');
-  const M = MATS[mat]; $('spec').innerHTML = del ? '<b>Löschen:</b> Teile antippen oder darüberstreichen.' : `<b>${M.name}:</b> ${M.price} € und ${Math.round(M.mass * 1000)} kg je Meter, höchstens ${num(M.max)} m lang, hält ${M.cap} kN. <span>3 Sterne bis ${eur(L.three)}, 2 bis ${eur(L.two)}.</span>`;
+  $('mats').innerHTML = L.mats.map(m => `<button class="mat" id="mat-${m}" data-m="${m}" aria-pressed="${!del && m === mat}"><span>${MATS[m].name}<em>${MATS[m].price} €/m</em></span><i style="background:${TINT[m]}${m === 'road' ? ';box-shadow:inset 0 2px #efe4d6' : ''}"></i></button>`).join('');
+  const M = MATS[mat]; $('spec').innerHTML = del ? '<b>Löschen:</b> Teile antippen oder darüberstreichen.' : `<b>${M.name}:</b> ${M.price} € und ${Math.round(M.mass * 1000)} kg je Meter, höchstens ${num(M.max)} m lang, hält ${M.cap} kN${M.slack ? ' Zug' : ''}.${M.move ? ` Wird beim Öffnen ${M.move > 1 ? 'auf 170 % länger' : 'auf 40 % kürzer'}.` : ''} <span>${L.sand ? '' : `3 Sterne bis ${eur(L.three)}, 2 bis ${eur(L.two)}.`}</span>`; $('mats').className = L.mats.length > 3 ? 'many' : '';
   $('del').setAttribute('aria-pressed', del); $('hint').setAttribute('aria-pressed', plan); app.dataset.tool = del ? 'del' : mat;
 };
-const show = s => { screen = s; app.dataset.screen = s; $('result').hidden = true; act = null; pinch = null; pointers.clear(); measure(); resetCam(); };
+const show = s => { screen = s; app.dataset.screen = s; $('result').hidden = $('marker').hidden = true; app.removeAttribute('data-replay'); replay = null; act = null; pinch = null; pointers.clear(); measure(); resetCam(); };
 const thumb = l => {
   const w = l.gap * 2, R = (l.rise || 0) * 2, top = Math.max(4.6, R + 3, ...l.anchors.map(a => a[1] * 2 + 1.5)), H2 = Math.max((w + 8) / 2.5, top + 6), y0 = -Math.max(top, H2 * .5);
-  const rock = SKIES[l.sky].night ? '#33284a' : '#574056', col = { road: '#33263d', wood: '#a35f24', steel: '#4d7a9c' };
+  const rock = SKIES[l.sky].night ? '#33284a' : '#574056', col = { road: '#33263d', wood: '#a35f24', steel: '#4d7a9c', rope: '#7a6440', push: '#a87c08', pull: '#23807a' };
   return `<svg viewBox="${w / 2 - H2 * 1.25} ${y0} ${H2 * 2.5} ${H2}" preserveAspectRatio="xMidYMid slice"><path fill="#4f919b" d="M0 ${y0 + H2 - 1.6}h${w}v9H0z"/><path fill="${rock}" d="M-40 0H0V7L1.500 60H-40zM${w + 40} ${-R}H${w}V7L${w - 1.5} 60H${w + 40}z"/>${(l.pillars || []).map(p => `<path fill="#a89a98" d="M${p.x * 2 - .9} ${-p.top * 2}h1.800v60h-1.800z"/>`).join('')}${(l.towers || []).map(t => `<path fill="#8d7f8b" d="M${t[0] ? w : -1} ${-t[1] * 2}h1v${t[1] * 2}h-1z"/>`).join('')}${(save.builds[l.id] || []).map(b => `<path stroke="${col[b[4]]}" stroke-width="${b[4] === 'road' ? .6 : .42}" stroke-linecap="round" d="M${b[0] * 2} ${-b[1] * 2}L${b[2] * 2} ${-b[3] * 2}"/>`).join('')}</svg>`;
 };
 const menu = () => {
@@ -403,15 +460,20 @@ const menu = () => {
   $('sum').textContent = `${total} von ${LEVELS.length * 3} Sternen`;
   let nx = LEVELS.findIndex((l, i) => !save.done[l.id] && open(i)); if (nx < 0) nx = save.last;
   $('go').textContent = doneCount() ? `Weiter mit Level ${nx + 1}` : 'Spiel starten'; $('go').onclick = () => { audio(); enter(nx); };
-  $('cards').innerHTML = LEVELS.map((l, i) => { const d = save.done[l.id], o = open(i); return `<button class="card ${SKIES[l.sky].night ? 'night' : ''}" id="lv-${l.id}" data-i="${i}" ${o ? '' : 'disabled'}>${thumb(l)}<div><b>${i + 1}. ${l.name}</b>${d ? `<span class="st" role="img" aria-label="${d.stars} Sterne">${stars(d.stars)}</span>` : `<small>${o ? P.VEHICLES[l.vehicle].name + ', ' + P.VEHICLES[l.vehicle].mass + ' t' : 'Noch gesperrt'}</small>`}</div></button>`; }).join('');
-  attractOn();
+  $('cards').innerHTML = LEVELS.map((l, i) => { const d = save.done[l.id], o = open(i); return `<button class="card ${SKIES[l.sky].night ? 'night' : ''}" id="lv-${l.id}" data-i="${i}" ${o ? '' : 'disabled'}>${thumb(l)}<div><b>${i + 1}. ${l.name}</b>${d ? `<span class="st" role="img" aria-label="${d.stars} Sterne">${stars(d.stars)}</span>` : `<small>${o ? P.VEHICLES[l.vehicle].name + ', ' + P.VEHICLES[l.vehicle].mass + ' t' + (hazards(l) ? ', ' + hazards(l) : '') : 'Noch gesperrt'}</small>`}</div></button>`; }).join('');
+  $('cfg').hidden = $('share').hidden = true; app.removeAttribute('data-sand'); attractOn();
 };
 const attractOn = () => { const l = LEVELS[5]; world = new P.World(l, l.plan); acc = 0; ts = 1; parts = []; if (calm) for (let i = 0; i < 480; i++) world.step(); resetCam(); };
-const enter = i => {
-  li = i; L = LEVELS[i]; world = null; beams = (save.builds[L.id] || []).slice(); undo = []; redo = []; peaks = {}; firstKey = null; sel = null; plan = false; del = false;
-  if (!L.mats.includes(mat)) mat = 'road'; if (!beams.length) mat = 'road'; save.last = i; store();
-  $('lname').textContent = `${i + 1}. ${L.name}`; const V = P.VEHICLES[L.vehicle]; $('lsub').textContent = `${V.name}, ${V.mass} t`;
+const hazards = l => [l.ship && 'Schiff', l.wind && 'Wind', l.quake && 'Erdbeben', l.flood && 'Hochwasser'].filter(Boolean).join(', ');
+const headline = () => {
+  $('lname').textContent = L.sand ? 'Sandbox' : `${li + 1}. ${L.name}`; const V = P.VEHICLES[L.vehicle], h = hazards(L); $('lsub').textContent = `${V.name}, ${V.mass} t` + (h ? ' · ' + h : '');
+};
+const enter = i => { // -1 = Sandbox
+  li = i; L = i < 0 ? LEVELS.sandLevel(save.sand) : LEVELS[i]; app.toggleAttribute('data-sand', i < 0); $('cfg').hidden = $('share').hidden = true; world = null; beams = (save.builds[L.id] || []).slice(); undo = []; redo = []; peaks = {}; firstKey = null; sel = null; plan = false; del = false;
+  if (!L.mats.includes(mat)) mat = 'road'; if (!beams.length) mat = 'road'; save.last = Math.max(0, i); store();
+  headline();
   matUpdate(); hudUpdate(); show('build'); toast((i ? '' : 'Ziehe von einem orangen Punkt aus Teile über das Raster. ') + L.tip, 9000);
+  if (i < 0 && !beams.length) openCfg();
 };
 
 /* ---------- Testfahrt ---------- */
@@ -420,21 +482,45 @@ const startTest = () => {
   if (c > L.budget) return toast(`${eur(c - L.budget)} über dem Budget. Spare Teile ein.`);
   if (!P.deckOk(L, beams)) return toast('Die Straße muss durchgehend von links nach rechts reichen');
   $('toast').classList.remove('on'); sel = null; audio(); const keep = free ? { ...cam } : null; show('test'); if (keep) cam = keep;
-  world = new P.World(L, beams); acc = 0; ts = 1; slowUntil = 0; manual = false; endAt = 0; parts = []; loadShown = 0; $('slow').setAttribute('aria-pressed', false); engine(true);
+  world = new P.World(L, beams); acc = 0; ts = 1; slowUntil = 0; manual = false; endAt = 0; parts = []; loadShown = 0; said = ''; $('slow').setAttribute('aria-pressed', false); engine(true);
 };
 const stopTest = () => {
+  if (replay) world = replay.orig;
   engine(false); shake = 0; parts = []; if (world && screen === 'test') { peaks = {}; for (const b of world.beams.slice(0, world.bridgeBeams)) peaks[b.key] = b.peak; firstKey = world.firstBreak ? world.firstBreak.key : null; } world = null;
 };
 const toBuild = () => { stopTest(); matUpdate(); hudUpdate(); show('build'); };
+/* Wiederholung: Die Physik ist deterministisch, also wird die Fahrt bis kurz vor dem ersten Bruch neu gerechnet. */
+const startReplay = () => {
+  const orig = replay ? replay.orig : world, f = orig.firstBreak, w = new P.World(L, beams); while (w.t < f.t - 1.1) { w.step(); w.events.length = 0; }
+  $('result').hidden = true; world = w; replay = { orig, f, at: [0, 0], fit: fitCam() }; acc = 0; ts = .3; parts = []; shake = 0; slowUntil = 0; endAt = 0; app.toggleAttribute('data-replay', true);
+  $('mtext').textContent = f.ship ? `Vom Schiff getroffen: ${MATS[f.mat].name}` : `Zuerst gebrochen: ${MATS[f.mat].name}, ${f.tension ? 'zu viel Zug' : 'zu viel Druck'}`; toast('Wiederholung in Zeitlupe', 2500); engine(true);
+};
+const endReplay = () => { if (!replay) return; world = replay.orig; replay = null; app.removeAttribute('data-replay'); $('marker').hidden = true; parts = []; acc = P.H; resetCam(); finish(); };
+const spot = () => { // Mitte des markierten Teils, nach dem Bruch zwischen beiden Hälften
+  const al = clamp(acc / P.H, 0, 1), bs = world.beams.filter(b => b.key === replay.f.key && !b.dead); if (!bs.length) return replay.at;
+  let x = 0, y = 0, n = 0; for (const b of bs) for (const i of b.half ? [b.end > 0 ? b.b : b.a] : [b.a, b.b]) { const [u, v] = at(world.nodes[i], al); x += u; y += v; n++; } return replay.at = [x / n, y / n];
+};
+const mark = () => { const [x, y] = spot(), late = world.t > replay.f.t; $('marker').hidden = false; $('marker').style.transform = `translate(${sx(x).toFixed(1)}px,${sy(y).toFixed(1)}px)`; $('mtext').hidden = !late;
+  const w = $('mtext').offsetWidth / 2 + 10; $('mtext').style.left = clamp(sx(x), w, W - w) - sx(x) + 'px'; };
+const replayTick = dt => {
+  const rel = world.t - replay.f.t, [x, y] = spot(), f = replay.fit, truck = world.nodes[world.vStart];
+  if (!calm) { // Kamerafahrt: heran an das Teil, beim Bruch ganz nah, danach dem Fahrzeug nach und zurück
+    const far = rel > 1.1, g = rel > 2.2 ? f : { x: far ? (x + truck.x) / 2 : x, y: far ? (y + truck.y) / 2 : y, s: f.s * (far ? 1.5 : 2.4) }, k = Math.min(1, dt * (far ? 1.6 : 2.6)); cam.x += (g.x - cam.x) * k; cam.y += (g.y - cam.y) * k; cam.s *= (g.s / cam.s) ** k;
+  }
+  if (rel > 3) endReplay();
+  return rel < -.2 ? .38 : rel < .45 ? .1 : .4;
+};
 const finish = () => {
-  const won = world.state === 'won', c = P.totalCost(beams), n = won ? starsFor(L, c) : 0, f = world.firstBreak; engine(false);
-  $('rstars').innerHTML = won ? stars(n) : ''; $('rtitle').textContent = won ? (li === 9 && doneCount() >= 9 ? 'Alle Schluchten überbrückt' : 'Geschafft!') : world.why;
-  if (won) {
+  const won = world.state === 'won', c = P.totalCost(beams), n = won && !L.sand ? starsFor(L, c) : 0, f = world.firstBreak; engine(false);
+  $('rstars').innerHTML = won && !L.sand ? stars(n) : ''; $('rtitle').textContent = won ? (li === LEVELS.length - 1 && doneCount() >= li ? 'Alle Schluchten überbrückt' : 'Geschafft!') : world.why;
+  $('rrep').hidden = won || !f; $('rrep').onclick = startReplay;
+  if (won && L.sand) $('rtext').textContent = `Die Brücke hält. Sie würde ${eur(c)} kosten.`;
+  else if (won) {
     const old = save.done[L.id]; if (!old || c < old.cost) save.done[L.id] = { stars: n, cost: c }; store();
     const goal = n === 1 ? L.two : L.three; $('rtext').textContent = `Kosten ${eur(c)}, ${eur(L.budget - c)} gespart. ` + (n < 3 ? `Für ${n + 1} Sterne noch ${eur(Math.max(1, c - goal))} einsparen.` : 'Volle Punktzahl.');
     [523, 659, 784, 1047].slice(0, n + 1).forEach((h, i) => tone(h, i * .13, .45, .12));
-  } else $('rtext').textContent = f ? `Zuerst gebrochen: ${MATS[f.mat].name}, ${f.tension ? 'auf Zug überlastet' : 'durch Druck geknickt'}. Beim Bauen ist die Stelle markiert.` : 'Nichts ist gebrochen, aber die Form gibt nach. Baue Dreiecke ein.';
-  const next = won && li < 9; $('rback').textContent = won ? (n < 3 ? 'Sparsamer bauen' : 'Umbauen') : 'Zur Levelauswahl'; $('rnext').textContent = next ? 'Nächstes Level' : won ? 'Zur Levelauswahl' : 'Weiterbauen';
+  } else $('rtext').textContent = f ? f.ship ? 'Beim Öffnen muss die gestrichelte Fahrrinne ganz frei werden. Wähle andere Ansatzpunkte für die Zylinder.' : `Zuerst gebrochen: ${MATS[f.mat].name}, ${f.tension ? 'auf Zug überlastet' : 'durch Druck geknickt'}. Beim Bauen ist die Stelle markiert.` : 'Nichts ist gebrochen, aber die Form gibt nach. Baue Dreiecke ein.';
+  const next = won && li >= 0 && li < LEVELS.length - 1 && open(li + 1); $('rback').textContent = won ? (n < 3 && !L.sand ? 'Sparsamer bauen' : 'Umbauen') : 'Zur Levelauswahl'; $('rnext').textContent = next ? 'Nächstes Level' : won ? 'Zur Levelauswahl' : 'Weiterbauen';
   $('rback').onclick = won ? toBuild : menu; $('rnext').onclick = next ? () => { stopTest(); enter(li + 1); } : won ? menu : toBuild;
   $('result').hidden = false; $('rnext').focus({ preventScroll: true });
 };
@@ -442,15 +528,16 @@ const burst = (x, y, m) => { for (let i = 0; i < 16; i++) { const a = Math.rando
 const splash = (x, y, p) => { const n = Math.min(26, 4 + p * 9); for (let i = 0; i < n; i++) parts.push({ x: x + (Math.random() - .5), y, vx: (Math.random() - .5) * 5, vy: 2 + Math.random() * (3 + p * 2), a: 0, w: 0, s: .07 + Math.random() * .15, life: 1.2, max: 1.2, c: '#dff3f4', round: 1 }); };
 const events = () => {
   for (const e of world.events) {
-    if (e.type === 'break') { burst(e.x, e.y, e.mat); if (screen === 'test') { if (!slowUntil) slowUntil = clock + 3.2; if (!calm) shake = 5; if (e.mat === 'steel') { tone(190, 0, .5, .2, 'square'); noise(.25, 2600, .7); } else noise(.22, e.mat === 'wood' ? 1300 : 500, 1.2); } }
+    if (e.type === 'break') { burst(e.x, e.y, e.mat); if (screen === 'test') { if (!slowUntil && !replay) slowUntil = clock + 2.2; if (!calm) shake = 5; if (e.mat === 'steel') { tone(190, 0, .5, .2, 'square'); noise(.25, 2600, .7); } else noise(.22, e.mat === 'wood' ? 1300 : 500, 1.2); } }
     if (e.type === 'splash') { splash(e.x, world.water, Math.min(3, e.v * .12 + e.m * .3)); if (screen === 'test' && e.m > .3) noise(.5, 420, Math.min(.8, .2 + e.m * .2), .5); }
     if (e.type === 'won' && screen === 'test') endAt = clock + 1.1; if (e.type === 'lost' && screen === 'test') endAt = clock + 1.6;
+    if (replay) endAt = 0;
   }
   world.events.length = 0;
 };
 const tick = dt => {
   clock += dt; if (!world) return;
-  const auto = slowUntil && clock < slowUntil, goal = screen === 'test' && (manual || auto) ? .16 : 1; ts += (goal - ts) * Math.min(1, dt * (goal < ts ? 14 : 2.5));
+  const auto = slowUntil && clock < slowUntil, goal = replay ? replayTick(dt) : screen === 'test' && (manual || auto) ? .16 : 1; ts += (goal - ts) * Math.min(1, dt * (goal < ts ? 14 : 2.5));
   if (screen === 'test') $('slow').setAttribute('aria-pressed', !!(manual || auto));
   if (screen === 'menu' && calm) return;
   const sim = dt * ts; acc += sim; let n = 0; while (acc >= P.H && n++ < 14) { world.step(); acc -= P.H; events(); } if (acc > P.H) acc = P.H;
@@ -460,12 +547,13 @@ const tick = dt => {
   if (screen !== 'test') return;
   loadShown += ((world.broken ? 1 : world.now) - loadShown) * Math.min(1, dt * 9); $('pct').textContent = Math.round(loadShown * 100) + ' %'; $('needle').style.left = clamp(loadShown, 0, 1) * 100 + '%';
   if (hum) { hum.g.gain.setTargetAtTime(world.state === 'lost' ? 0 : .11, ac.currentTime, .1); hum.o.frequency.setTargetAtTime((34 + 16 * clamp((world.vTarget || 0) / 6, 0, 1)) * (.5 + ts / 2), ac.currentTime, .08); }
-  if (cam.s * (world.W + 11) > view.w * 1.05) { const half = view.w / 2 / cam.s, b = bounds(L); cam.x += (clamp(world.frontX == null ? cam.x : world.frontX - 2, b.x0 + half, Math.max(b.x0 + half, b.x1 - half)) - cam.x) * Math.min(1, dt * 3); }
-  if (endAt && clock > endAt && !(slowUntil && clock < slowUntil)) { endAt = 0; finish(); }
+  if (!replay) { const m = world.phase === 'open' ? 'Die Brücke öffnet sich' : world.phase === 'pass' ? 'Das Schiff fährt durch' : world.phase === 'close' ? 'Die Brücke schließt sich' : world.quake > .1 ? 'Erdbeben!' : ''; if (m && m !== said && world.state === 'run') { said = m; toast(m, 2200); if (m === 'Erdbeben!') noise(2.5, 60, 1.5, .6); } }
+  if (!replay && cam.s * (world.W + 11) > view.w * 1.05) { const half = view.w / 2 / cam.s, b = bounds(L); cam.x += (clamp(world.frontX == null ? cam.x : world.frontX - 2, b.x0 + half, Math.max(b.x0 + half, b.x1 - half)) - cam.x) * Math.min(1, dt * 3); }
+  if (endAt && clock > endAt && !(slowUntil && clock < slowUntil)) { endAt = 0; if (world.state === 'lost' && world.firstBreak) startReplay(); else finish(); }
 };
 
 /* ---------- Knöpfe und Tasten ---------- */
-const step = (a, b) => { if (!a.length || screen !== 'build') return; b.push(beams); setBeams(a.pop()); };
+const step = (a, b) => { if (!a.length || screen !== 'build') return; const e = a.pop(); b.push({ b: beams, c: L.sand }); if (e.c && e.c !== L.sand) setSand(e.c); setBeams(e.b); };
 const doUndo = () => step(undo, redo), doRedo = () => step(redo, undo);
 $('cards').onclick = e => { const b = e.target.closest('.card'); if (b && !b.disabled) { audio(); enter(+b.dataset.i); } };
 $('mats').onclick = e => { const b = e.target.closest('.mat'); if (b) { mat = b.dataset.m; del = false; matUpdate(); $('mat-' + mat).focus({ preventScroll: true }); } };
@@ -477,15 +565,48 @@ $('slow').onclick = () => { const on = manual || (slowUntil && clock < slowUntil
 const muteUi = () => { $('mute').classList.toggle('muted', save.muted); $('mute').setAttribute('aria-pressed', save.muted); $('mute').setAttribute('aria-label', save.muted ? 'Ton einschalten' : 'Ton ausschalten'); };
 $('mute').onclick = () => { save.muted = !save.muted; store(); muteUi(); if (save.muted) engine(false); else { audio(); if (screen === 'test') engine(true); } };
 addEventListener('keydown', e => {
-  const k = e.key.toLowerCase(); if (screen === 'menu') return;
+  const k = e.key.toLowerCase(), box = !$('cfg').hidden || !$('share').hidden;
+  if (box) { if (k === 'escape') $('cfg').hidden = $('share').hidden = true; return; }
+  if (screen === 'menu') return;
   if ((e.ctrlKey || e.metaKey) && (k === 'z' || k === 'y')) { e.preventDefault(); (k === 'y' || e.shiftKey ? doRedo : doUndo)(); return; }
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (k === ' ' && !(e.target.closest && e.target.closest('button'))) { e.preventDefault(); if (screen === 'build') startTest(); else if (screen === 'test') toBuild(); }
   if (k === 'escape') { if (screen === 'test') toBuild(); else { sel = null; act = null; if (del) { del = false; matUpdate(); } } }
   if (screen !== 'build') return;
-  if ('123'.includes(k) && L.mats[k - 1]) { mat = L.mats[k - 1]; del = false; matUpdate(); }
+  if ('123456'.includes(k) && L.mats[k - 1]) { mat = L.mats[k - 1]; del = false; matUpdate(); }
   if (k === 'delete' || k === 'backspace' || k === 'e') { del = !del; sel = null; matUpdate(); }
 });
+
+/* ---------- Sandbox ---------- */
+const FLAG = { towers: 'Türme', pillar: 'Pfeiler', ship: 'Zugbrücke mit Schiff', wind: 'Wind', quake: 'Erdbeben', flood: 'Hochwasser' };
+const setSand = c => { L = LEVELS.sandLevel(c); sel = null; peaks = {}; firstKey = null; headline(); matUpdate(); resetCam(); if (!$('cfg').hidden) cfgUi(); };
+const applySand = (c, next) => {
+  undo.push({ b: beams, c: L.sand }); redo = []; const n = next || beams; setSand(c); const ok = P.normalize(n.filter(q => legal(L, q))); setBeams(ok); return n.length - ok.length;
+};
+const cfgUi = () => {
+  const c = L.sand; $('gapv').textContent = c.gap * CELL + ' m'; $('risev').textContent = c.rise * CELL + ' m'; $('gap-').disabled = c.gap <= 4; $('gap+').disabled = c.gap >= 24; $('rise-').disabled = c.rise <= 0; $('rise+').disabled = c.rise >= 3 || c.ship;
+  $('car').innerHTML = LEVELS.CARS.map((v, i) => `<option value="${i}" ${i === c.car ? 'selected' : ''}>${P.VEHICLES[v].name}, ${P.VEHICLES[v].mass} t</option>`).join('');
+  $('flags').innerHTML = LEVELS.FLAGS.map(f => `<button id="flag-${f}" data-f="${f}" aria-pressed="${c[f]}" ${f === 'pillar' && c.ship ? 'disabled' : ''}>${FLAG[f]}</button>`).join('');
+};
+const openCfg = () => { cfgUi(); $('share').hidden = true; $('cfg').hidden = false; $('toast').classList.remove('on'); };
+const tweak = o => { const lost = applySand(LEVELS.tidy({ ...L.sand, ...o })); if (lost) toast(`${lost} Teile passten nicht mehr. „Rückgängig“ holt sie zurück.`); };
+for (const [id, f, d] of [['gap-', 'gap', -1], ['gap+', 'gap', 1], ['rise-', 'rise', -1], ['rise+', 'rise', 1]]) $(id).onclick = () => tweak({ [f]: L.sand[f] + d * (f === 'gap' && L.sand.ship ? 2 : 1) });
+$('car').onchange = e => tweak({ car: +e.target.value });
+$('flags').onclick = e => { const f = e.target.dataset.f; if (f) { tweak({ [f]: !L.sand[f] }); $('flag-' + f).focus({ preventScroll: true }); } };
+$('set').onclick = openCfg; $('cfgok').onclick = () => { $('cfg').hidden = true; }; $('sand').onclick = () => { audio(); enter(-1); };
+
+/* ---------- Teilen ---------- */
+const openShare = own => { $('cfg').hidden = true; $('own').hidden = !own; $('sht').textContent = own ? 'Brücke teilen' : 'Code laden'; if (own) $('mycode').value = LEVELS.encode(L, beams); $('incode').value = ''; $('cmsg').textContent = ''; $('share').hidden = false; $('toast').classList.remove('on'); };
+$('code').onclick = () => openShare(beams.length > 0); $('mcode').onclick = () => openShare(false); $('shx').onclick = () => { $('share').hidden = true; };
+$('copy').onclick = async () => { const t = $('mycode'); try { await navigator.clipboard.writeText(t.value); $('cmsg').textContent = 'Kopiert'; } catch (e) { t.focus(); t.select(); $('cmsg').textContent = 'Der Code ist markiert und kann jetzt kopiert werden.'; } };
+$('loadc').onclick = () => {
+  const d = LEVELS.decode($('incode').value); if (!d) return void ($('cmsg').textContent = 'Der Code ist unvollständig oder beschädigt.');
+  if (d.li >= 0 && !open(d.li)) return void ($('cmsg').textContent = `Der Code gehört zu Level ${d.li + 1}. Das ist bei dir noch gesperrt.`);
+  if (screen === 'menu' || li !== d.li) enter(d.li); $('cfg').hidden = true;
+  let lost; if (d.li < 0) lost = applySand(d.cfg, d.beams); else { const b = d.beams.filter(q => legal(L, q)); lost = d.beams.length - b.length; change(b); }
+  $('share').hidden = true; toast(lost ? `Brücke geladen, ${lost} ungültige Teile weggelassen` : 'Brücke geladen');
+};
+$('skip').onclick = endReplay;
 
 /* ---------- Start ---------- */
 let prev = 0;
@@ -493,7 +614,7 @@ const frame = t => { const dt = Math.min(.05, (t - prev) / 1000 || 0); prev = t;
 const ro = new ResizeObserver(() => { const ow = W, k = free ? { ...cam } : null; measure(); resetCam(); if (Math.abs(W - ow) > 60) return; if (k) { cam = k; free = true; } }); ro.observe(app); ro.observe($('stage'));
 const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(() => ({ save, li, screen }));
-const start = d => { d = d || {}; if (d.save) adopt(d.save); muteUi(); if (d.screen && d.screen !== 'menu') enter(clamp(d.li | 0, 0, 9)); else menu(); requestAnimationFrame(frame); };
-window.BRUECKE = { state: () => ({ screen, li, beams, world, ts, cam, view, save }), toPx: (gx, gy) => [sx(gx * CELL), sy(gy * CELL)] };
+const start = d => { d = d || {}; if (d.save) adopt(d.save); muteUi(); if (d.screen && d.screen !== 'menu') enter(clamp(d.li | 0, -1, LEVELS.length - 1)); else menu(); requestAnimationFrame(frame); };
+window.BRUECKE = { state: () => ({ replay, L, screen, li, beams, world, ts, cam, view, save }), toPx: (gx, gy) => [sx(gx * CELL), sy(gy * CELL)] };
 if (hot && hot.ready) hot.ready(start); else start(hot && hot.data);
 }

@@ -11,7 +11,11 @@
   const MATS = {
     road:  { name: 'Straße', price: 100, mass: 0.22, max: 4.5, cap: 180, EA: 20000 },
     wood:  { name: 'Holz',   price: 50,  mass: 0.07, max: 6,   cap: 130, EA: 11000 },
-    steel: { name: 'Stahl',  price: 140, mass: 0.15, max: 9,   cap: 420, EA: 34000 }
+    steel: { name: 'Stahl',  price: 140, mass: 0.15, max: 9,   cap: 420, EA: 34000 },
+    rope:  { name: 'Seil',   price: 25,  mass: 0.015, max: 14, cap: 200, EA: 12000, slack: true },
+    // Hydraulik: ändert beim Öffnen einer Zugbrücke ihre Länge um den Faktor move
+    push:  { name: 'Druckzylinder', price: 220, mass: 0.12, max: 7, cap: 420, EA: 30000, move: 1.7 },
+    pull:  { name: 'Zugzylinder',   price: 220, mass: 0.12, max: 9, cap: 420, EA: 30000, move: .4 }
   };
 
   // Fahrzeuge: x relativ zum Vorderrad, y über der Fahrbahn. r = Rad- bzw. Eckenradius
@@ -38,7 +42,23 @@
       { x: -10.9, y: 1.6, r: .3, m: .3 }, { x: -3.6, y: 3.4, r: .3, m: .11 }, { x: -10.9, y: 3.4, r: .3, m: .11 }],
       links: [[0, 1, S], [2, 3, S], [0, 2, F], [1, 3, F], [0, 3, F], [1, 2, F],
         [3, 6, S], [3, 7, S], [6, 8, S], [7, 8, S], [3, 8, S], [6, 7, S],
-        [4, 6, F], [5, 6, F], [4, 5, S], [3, 4, F], [3, 5, F]] }
+        [4, 6, F], [5, 6, F], [4, 5, S], [3, 4, F], [3, 5, F]] },
+    ice: { name: 'Eiswagen', mass: 3, speed: 5.5, nodes: [
+      { x: 0, y: .42, r: .42, m: .1, wheel: 1 }, { x: -3.1, y: .42, r: .42, m: .1, wheel: 1 },
+      { x: 0, y: 1.6, r: .4, m: .38 }, { x: -3.1, y: 1.6, r: .4, m: .42 }],
+      links: [[0, 1, S], [2, 3, S], [0, 2, F], [1, 3, F], [0, 3, F], [1, 2, F]] },
+    bus: { name: 'Bus', mass: 12, speed: 6, nodes: [
+      { x: 0, y: .5, r: .5, m: .07, wheel: 1 }, { x: -5.6, y: .5, r: .5, m: .07, wheel: 1 },
+      { x: 0, y: 1.8, r: .4, m: .4 }, { x: -5.6, y: 1.8, r: .4, m: .46 }],
+      links: [[0, 1, S], [2, 3, S], [0, 2, F], [1, 3, F], [0, 3, F], [1, 2, F]] },
+    tank: { name: 'Panzer', mass: 36, speed: 4, nodes: [
+      ...[0, 1, 2, 3, 4].map(i => ({ x: -i * 1.1, y: .42, r: .42, m: .04, wheel: 1 })),
+      { x: 0, y: 1.5, r: .4, m: .4 }, { x: -4.4, y: 1.5, r: .4, m: .4 }],
+      links: [[0, 1, S], [1, 2, S], [2, 3, S], [3, 4, S], [5, 6, S], ...[0, 1, 2, 3, 4].flatMap(i => [[i, 5, 130], [i, 6, 130]])] },
+    herd: { name: 'Elefantenherde', mass: 17, speed: 3.6, nodes: [[0, 5, 1], [-5, 5, 1], [-9.4, 2, .6], [-13, 5, 1]].flatMap(([x, t, k]) => [
+      { x, y: .3, r: .3, m: .08 * t / 17, wheel: 1 }, { x: x - 1.7 * k, y: .3, r: .3, m: .08 * t / 17, wheel: 1 },
+      { x, y: 1.9 * k, r: .4, m: .42 * t / 17 }, { x: x - 1.7 * k, y: 1.9 * k, r: .4, m: .42 * t / 17 }]),
+      links: [0, 4, 8, 12].flatMap(i => [[0, 1, S / 2], [2, 3, S / 2], [0, 2, F / 2], [1, 3, F / 2], [0, 3, F / 2], [1, 2, F / 2]].map(l => [l[0] + i, l[1] + i, l[2]])) }
   };
 
   const sqrt = Math.sqrt, abs = Math.abs, min = Math.min, max = Math.max;
@@ -139,6 +159,16 @@
     return false;
   }
 
+  // Trifft die Strecke pq das Rechteck?
+  function crosses(p, q, x0, x1, y0, y1) {
+    let a = 0, b = 1;
+    for (const [s, d, lo, hi] of [[p.x, q.x - p.x, x0, x1], [p.y, q.y - p.y, y0, y1]]) {
+      if (abs(d) < 1e-9) { if (s < lo || s > hi) return false; continue; }
+      const u = (lo - s) / d, v = (hi - s) / d; a = max(a, min(u, v)); b = min(b, max(u, v));
+    }
+    return a <= b;
+  }
+
   /* ---------- Welt ---------- */
   class World {
     constructor(level, beams, opt = {}) {
@@ -148,24 +178,34 @@
       this.water = -level.depth + (level.water == null ? 2.2 : level.water);
       this.nodes = []; this.beams = []; this.events = [];
       this.state = 'run'; this.peak = 0; this.now = 0; this.broken = 0; this.firstBreak = null; this.stuck = 0; this.lastX = -99;
-      const map = new Map();
-      const node = (gx, gy) => {
-        const k = gx + ',' + gy;
+      this.w0 = this.water; this.phase = ''; this.open = 0; this.wind = 0; this.qx = this.qy = 0;
+      // Ablauf bei Zugbrücken: öffnen, Schiff durchlassen, schließen, verriegeln, losfahren
+      const sh = level.ship;
+      this.tOpen = 1.4; this.tPass = 5.6; this.tClose = 8.6; this.tLatch = 12.8; this.go = sh ? 14.2 : .8;
+      const map = new Map(), lat = sh ? level.latch || [] : [];
+      const node = (gx, gy, ox) => { // an einer Trennstelle haben linke und rechte Teile eigene Knoten
+        const split = lat.some(a => a[0] === gx && a[1] === gy), k = gx + ',' + gy + (split ? ox > gx ? 'R' : 'L' : '');
         if (!map.has(k)) {
           map.set(k, this.nodes.length);
-          this.addNode(gx * CELL, gy * CELL, 0, level.anchors.some(a => a[0] === gx && a[1] === gy), 'bridge', .12);
+          this.addNode(gx * CELL, gy * CELL, 0, !(split && ox <= gx) && level.anchors.some(a => a[0] === gx && a[1] === gy), 'bridge', .12);
         }
         return map.get(k);
       };
       // Feste Reihenfolge: gleiche Brücke, gleiches Ergebnis – egal in welcher Folge gebaut wurde
       const sorted = beams.map(orient).sort((p, q) => p[0] - q[0] || p[1] - q[1] || p[2] - q[2] || p[3] - q[3]);
       for (const b of sorted) {
-        const i = node(b[0], b[1]), j = node(b[2], b[3]), L = beamLen(b), M = MATS[b[4]];
+        const i = node(b[0], b[1], b[2]), j = node(b[2], b[3], b[0]), L = beamLen(b), M = MATS[b[4]];
         const k = M.EA / L;
-        this.beams.push({ a: i, b: j, mat: b[4], L0: L, k, c: k * .014, cap: M.cap, F: 0, s: 0, peak: 0, half: false, dead: false, key: keyOf(b) });
+        this.beams.push({ a: i, b: j, mat: b[4], L0: L, k, c: k * .014, cap: M.cap, F: 0, s: 0, peak: 0, half: false, dead: false, key: keyOf(b), slack: !!M.slack, rest: L, move: M.move || 0, vL: 0 });
         for (const n of [i, j]) { this.nodes[n].m += M.mass * L / 2; if (b[4] === 'wood') this.nodes[n].wood += M.mass * L / 2; }
       }
       this.bridgeBeams = this.beams.length;
+      this.latches = [];
+      for (const [x, y] of lat) if (map.has(x + ',' + y + 'L')) {
+        if (level.anchors.some(a => a[0] === x && a[1] === y)) node(x, y, x + 1);
+        if (map.has(x + ',' + y + 'R')) this.latches.push({ a: map.get(x + ',' + y + 'L'), b: map.get(x + ',' + y + 'R') });
+      }
+      this.latch = 1;
       // Fahrzeug
       const V = VEHICLES[level.vehicle], x0 = opt.start == null ? -4 : opt.start;
       this.vehicle = V; this.vStart = this.nodes.length;
@@ -208,6 +248,7 @@
       };
       for (const b of this.beams) if (!b.dead) link(b.a, b.b);
       for (const l of this.links) link(l.a, l.b);
+      for (const l of this.latches) link(l.a, l.b);
       for (const c of contacts) if (c.a >= 0) { link(c.i, c.a); link(c.i, c.b); link(c.a, c.b); }
       let s = 0;
       for (let i = 0; i < N; i++) { base[i] = s - row0[i]; s += i - row0[i] + 1; }
@@ -272,17 +313,20 @@
       const h = this.h, nodes = this.nodes, ih = 1 / h, ih2 = ih * ih;
       this.t += h;
       const grav = G * smooth(this.t / .7);
-      this.vTarget = this.motor * this.speed * smooth((this.t - .8) / 1.6);
+      this.vTarget = this.motor * this.speed * smooth((this.t - this.go) / 1.6);
+      this.script(h);
       const cs = this.contacts();
       this.envelope(cs);
       const { free, g, dx, A, row0, base, N } = this;
       for (const n of nodes) { n.px = n.x; n.py = n.y; n.pang = n.ang; }
+      this.loads();
       // Trägheitsziel, Wasser, Luftwiderstand
       for (const i of free) {
         const n = nodes[i], w = max(0, min(1, (this.water - n.y) / .8));
         const v = min(30, sqrt(n.vx * n.vx + n.vy * n.vy));
-        n.w = w; n.drag = n.m * ((n.kind === 'truck' ? .02 : .15 + .04 * v) + 5 * w);
-        n.fy = -n.m * grav * (1 - w * (.8 + .35 * (n.kind === 'truck' ? 0 : n.wood / n.m)));
+        n.w = w; n.drag = n.m * ((n.kind === 'truck' ? .02 : .15 + .04 * v + (n.m < .05 ? 1.5 : 0)) + 5 * w);
+        n.fy = -n.m * grav * (1 - w * (.8 + .35 * (n.kind === 'truck' ? 0 : n.wood / n.m))) + n.ly - n.m * this.qy;
+        n.fx = n.lx - n.m * this.qx;
         if (w > 0 && !n.wet) { n.wet = true; this.events.push({ type: 'splash', x: n.x, v: -n.vy, m: n.m }); }
         n.x += h * n.vx; n.y += h * n.vy; // Startwert
       }
@@ -291,11 +335,12 @@
         for (const i of free) {
           const n = nodes[i], d = n.id, m = n.m * ih2, q = n.drag * ih;
           this.add2(d, d, m + q, 0, m + q);
-          g[d] -= m * (n.x - n.px - h * n.vx) + q * (n.x - n.px);
+          g[d] -= m * (n.x - n.px - h * n.vx) + q * (n.x - n.px) - n.fx;
           g[d + 1] -= m * (n.y - n.py - h * n.vy) + q * (n.y - n.py) - n.fy;
         }
         for (const b of this.beams) if (!b.dead) this.spring(b, ih);
         for (const l of this.links) this.spring(l, ih);
+        if (this.latch > 0) for (const l of this.latches) this.lock(l, ih);
         for (const c of cs) this.contactForce(c, ih);
         // Skyline-Cholesky
         for (let i = 0; i < N; i++) {
@@ -332,12 +377,60 @@
       const p = this.nodes[b.a], q = this.nodes[b.b];
       let dx = q.x - p.x, dy = q.y - p.y; const L = sqrt(dx * dx + dy * dy) || 1e-9; dx /= L; dy /= L;
       const rate = ((q.x - q.px - p.x + p.px) * dx + (q.y - q.py - p.y + p.py) * dy) * ih;
-      const f = b.k * (L - b.L0) + b.c * rate;
-      const kg = max(0, b.k * (1 - b.L0 / L)), ka = b.k + b.c * ih - kg;
+      let c = b.c;
+      if (b.slack) { if (L <= b.L0) return; c *= min(1, (L - b.L0) / .01); } // Seile ziehen nur
+      const f = b.k * (L - b.L0) + c * (rate - (b.vL || 0));
+      const kg = max(0, b.k * (1 - b.L0 / L)), ka = b.k + c * ih - kg;
       const xx = ka * dx * dx + kg, xy = ka * dx * dy, yy = ka * dy * dy + kg, i = p.id, j = q.id, g = this.g;
       if (i >= 0) { g[i] += f * dx; g[i + 1] += f * dy; }
       if (j >= 0) { g[j] -= f * dx; g[j + 1] -= f * dy; }
       this.add2(i, i, xx, xy, yy); this.add2(j, j, xx, xy, yy); this.add2(i, j, -xx, -xy, -yy);
+    }
+    // Verriegelung an der Trennstelle: Feder der Länge null
+    lock(l, ih) {
+      const p = this.nodes[l.a], q = this.nodes[l.b], k = 40000 * this.latch, c = k * .012, K = k + c * ih, g = this.g;
+      const fx = k * (q.x - p.x) + c * (q.x - q.px - p.x + p.px) * ih, fy = k * (q.y - p.y) + c * (q.y - q.py - p.y + p.py) * ih;
+      if (p.id >= 0) { g[p.id] += fx; g[p.id + 1] += fy; }
+      if (q.id >= 0) { g[q.id] -= fx; g[q.id + 1] -= fy; }
+      this.add2(p.id, p.id, K, 0, K); this.add2(q.id, q.id, K, 0, K); this.add2(p.id, q.id, -K, 0, -K);
+    }
+    // Zugbrücke, Schiff und Hochwasserstand
+    script(h) {
+      const l = this.level, t = this.t;
+      if (l.flood) this.water = this.w0 + (l.flood.to - this.w0) * smooth((t - .5) / 5);
+      if (!l.ship) return;
+      this.open = smooth((t - this.tOpen) / 3.8) * (1 - smooth((t - this.tClose) / 3.8));
+      this.phase = t < this.tOpen ? '' : t < this.tPass ? 'open' : t < this.tClose ? 'pass' : t < this.go ? 'close' : '';
+      for (const b of this.beams) if (b.move && !b.dead && !b.half) { const L = b.rest * (1 + (b.move - 1) * this.open); b.vL = (L - b.L0) / h; b.L0 = L; }
+      const was = this.latch;
+      this.latch = t < this.tOpen ? 1 : t < this.tLatch ? 0 : smooth((t - this.tLatch) / .9) + .001;
+      if (!was && this.latch) for (const q of this.latches) { // nur einrasten, wenn die Enden wieder beieinander sind
+        const a = this.nodes[q.a], b = this.nodes[q.b];
+        if (sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y)) > .8) this.ajar = true;
+      }
+      if (this.ajar) this.latch = 0;
+      if (this.state !== 'run') return;
+      if (this.ajar) return this.fail('Die Zugbrücke schließt nicht mehr richtig');
+      if (this.phase === 'pass') {
+        const s = l.ship, x0 = s.x * CELL - s.w, x1 = s.x * CELL + s.w, hit = this.beams.filter(b => !b.dead && crosses(this.nodes[b.a], this.nodes[b.b], x0, x1, this.water - 1, s.h));
+        if (hit.length) { const early = this.firstBreak; for (const b of hit) this.snap(b); if (!early) this.firstBreak.ship = true; this.fail('Das Schiff ist mit der Brücke zusammengestoßen'); }
+      }
+    }
+    // Wind, Strömung und Erdbeben als äußere Kräfte
+    loads() {
+      const l = this.level, t = this.t, on = smooth((t - .8) / 1.5);
+      for (const n of this.nodes) { n.lx = 0; n.ly = 0; }
+      const wind = this.wind = (l.wind || 0) * on * (.6 + .4 * Math.sin(1.3 * t) + .15 * Math.sin(3.1 * t + 1));
+      const cur = l.flood ? l.flood.push * on * (.75 + .25 * Math.sin(2.1 * t)) : 0;
+      if (wind || cur) for (const b of this.beams) {
+        if (b.dead) continue;
+        const p = this.nodes[b.a], q = this.nodes[b.b], w = max(0, min(1, (this.water - (p.y + q.y) / 2) / .6));
+        const fx = (cur * w - wind * (1 - w)) * b.L0 / 2, fy = wind * (1 - w) * .35 * b.L0 / 2;
+        p.lx += fx; q.lx += fx; p.ly += fy; q.ly += fy;
+      }
+      if (wind) for (let i = this.vStart; i < this.vStart + this.vehicle.nodes.length; i++) { const n = this.nodes[i]; n.lx -= wind * 5 * n.m / this.vehicle.mass; }
+      const e = (l.quake || 0) * smooth((t - this.go - 1.2) / .8) * (1 - smooth((t - this.go - 6.5) / 1.5)); // Beschleunigung des Bodens
+      this.quake = e; this.qx = e * (.65 * Math.sin(8.5 * t) + .35 * Math.sin(13.7 * t + 1)); this.qy = e * .5 * Math.sin(11.3 * t + 2);
     }
     contactForce(c, ih) {
       const N = this.nodes, n = N[c.i], A = c.a < 0 ? null : N[c.a], B = A ? N[c.b] : null, u = 1 - c.t, t = c.t;
@@ -362,7 +455,8 @@
       for (const b of this.beams) {
         if (b.dead) continue;
         const p = this.nodes[b.a], q = this.nodes[b.b], dx = q.x - p.x, dy = q.y - p.y;
-        const f = b.k * (sqrt(dx * dx + dy * dy) - b.L0);
+        let f = b.k * (sqrt(dx * dx + dy * dy) - b.L0);
+        if (b.slack && f < 0) f = 0;
         b.F += (f - b.F) * a; b.s = abs(b.F) / b.cap;
         if (b.half) continue;
         if (b.s > b.peak) b.peak = b.s;
@@ -384,7 +478,7 @@
         n.vx = (p.vx + q.vx) / 2 - s * dx * kick; n.vy = (p.vy + q.vy) / 2 - s * dy * kick;
         if (b.mat === 'wood') n.wood = mq;
         const k = M.EA / l * .5;
-        this.beams.push({ a: s > 0 ? hi : id, b: s > 0 ? id : hi, mat: b.mat, L0: l, k, c: k * .014, cap: M.cap, F: 0, s: 0, peak: 0, half: true, dead: false, key: b.key, end: s });
+        this.beams.push({ a: s > 0 ? hi : id, b: s > 0 ? id : hi, mat: b.mat, L0: l, k, c: k * .014, cap: M.cap, F: 0, s: 0, peak: 0, half: true, dead: false, key: b.key, end: s, slack: b.slack });
       };
       make(p, b.a, 1); make(q, b.b, -1);
       this.events.push({ type: 'break', x: cx, y: cy, mat: b.mat, key: b.key, tension: b.F > 0 });
@@ -401,7 +495,7 @@
       const floor = min(0, this.R);
       if (back > this.W + 1.2 && low > this.R - .5) { this.state = 'won'; this.events.push({ type: 'won' }); this.motor = 1; return; }
       if (low < max(this.water, floor - 9)) { this.fail('Der Laster ist abgestürzt'); return; }
-      if (this.t > 3.5) {
+      if (this.t > this.go + 2.7) {
         if (front > this.lastX + .25) { this.lastX = front; this.stuck = 0; }
         else if ((this.stuck += this.h) > 4) this.fail('Der Laster kommt nicht weiter');
       }
@@ -418,7 +512,7 @@
 
   // Steht die Brücke ohne Laster still? (höchste Restgeschwindigkeit in m/s nach 5 s)
   function restSpeed(level, beams) {
-    const w = new World(level, beams); w.speed = 0; let v = 0;
+    const w = new World({ ...level, wind: 0, quake: 0, flood: null, ship: null }, beams); w.speed = 0; let v = 0;
     while (w.t < 6) { w.step(); if (w.t > 5) for (let i = 0; i < w.vStart; i++) { const n = w.nodes[i]; v = max(v, abs(n.vx) + abs(n.vy)); } }
     return w.broken ? 99 : v;
   }

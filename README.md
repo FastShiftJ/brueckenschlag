@@ -1,8 +1,13 @@
 # Brückenschlag
 
-Ein Physik-Bauspiel für den Browser von Fast-Shift_J Studios. Baue aus Straße, Holz und Stahl eine Brücke über die Schlucht, bleib im Budget und lass den Laster darüberfahren.
+Ein Physik-Bauspiel für den Browser von Fast-Shift_J Studios. Baue eine Brücke über die Schlucht, bleib im Budget und lass den Laster darüberfahren.
 
-- 10 Level mit bis zu 3 Sternen für gespartes Geld
+- 15 Level mit bis zu 3 Sternen für gespartes Geld
+- Laster, Bus, Eiswagen, Panzer und eine Elefantenherde, jeweils mit eigenem Gewicht
+- Straße, Holz, Stahl, Seile und Hydraulikzylinder, damit auch Zugbrücken, unter denen Schiffe durchfahren
+- Wind, Erdbeben und Hochwasser in den schweren Leveln
+- Nach jedem Einsturz eine Wiederholung in Zeitlupe mit Kamerafahrt und Markierung am zuerst gebrochenen Teil
+- Sandbox ohne Budget und Brücken-Codes zum Teilen
 - Teile färben sich nach Belastung von Grün über Gelb nach Rot und brechen bei Überlast, der Einsturz läuft in Zeitlupe
 - Maus und Touch, Rückgängig, Löschen, Fortschritt wird im Browser gespeichert
 
@@ -15,7 +20,7 @@ Repository herunterladen und `index.html` im Browser öffnen. Es gibt keinen Bui
 | Aktion | Maus und Tastatur | Touch |
 | --- | --- | --- |
 | Bauen | Von Punkt zu Punkt ziehen oder beide anklicken | Ziehen oder antippen |
-| Material wählen | `1` `2` `3` | Knöpfe |
+| Material wählen | `1` bis `6` | Knöpfe |
 | Material tauschen | Teil anklicken | Teil antippen |
 | Löschen | Rechtsklick oder `E` | Löschen-Knopf |
 | Rückgängig, Wiederholen | `Strg+Z`, `Strg+Y` | Knöpfe |
@@ -25,7 +30,7 @@ Repository herunterladen und `index.html` im Browser öffnen. Es gibt keinen Bui
 ## Dateien
 
 - `physik.js`: Physikkern, Materialien und Fahrzeuge
-- `level.js`: Level, Budgets, Sterngrenzen und geprüfte Baupläne
+- `level.js`: Level, Budgets, Sterngrenzen, geprüfte Baupläne, Sandbox und Brücken-Code
 - `spiel.js`, `stil.css`, `index.html`: Oberfläche, Zeichnung, Ton und Speichern
 
 ## Tests
@@ -33,7 +38,7 @@ Repository herunterladen und `index.html` im Browser öffnen. Es gibt keinen Bui
 Mit Node.js:
 
 ```bash
-node test/level-test.js      # alle 10 Level mit 3 Sternen schaffbar?
+node test/level-test.js      # alle 15 Level mit 3 Sternen schaffbar?
 node test/physik-test.js     # Kräfte, Ruhe, Zittern, Einstürze
 node test/bedienung-test.js  # Maus und Touch, braucht Playwright mit Chromium
 ```
