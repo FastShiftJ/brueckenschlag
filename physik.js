@@ -496,7 +496,7 @@
       if (back > this.W + 1.2 && low > this.R - .5) { this.state = 'won'; this.events.push({ type: 'won' }); this.motor = 1; return; }
       if (low < max(this.water, floor - 9)) { this.fail(this.who + ' ist abgestürzt'); return; }
       if (this.t > this.go + 2.7) {
-        if (front > this.lastX + .25) { this.lastX = front; this.stuck = 0; }
+        if (back > this.lastX + .25) { this.lastX = back; this.stuck = 0; }
         else if ((this.stuck += this.h) > 4) this.fail(this.who + ' kommt nicht weiter');
       }
     }
