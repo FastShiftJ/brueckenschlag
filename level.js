@@ -85,6 +85,9 @@
       budget: 11600, two: 7900, three: 6400,
       plan: [[0,0,2,0,'road'],[2,0,4,0,'road'],[2,0,2,2,'rope'],[6,0,8,0,'road'],[4,0,6,0,'road'],[6,1,8,4,'pull'],[4,0,6,1,'rope'],[6,0,6,1,'rope'],[2,2,4,0,'wood'],[0,0,2,2,'wood'],[0,4,2,2,'push']] }
   ];
+  // Level 16 bis 100 stehen in level-mehr.js
+  LEVELS.push(...(typeof module !== 'undefined' && module.exports ? require('./level-mehr.js') : root.LEVEL_MEHR));
+  const KAPITEL = ['Erste Brücken', 'Hafen und Herde', 'Hochland', 'Flusstal', 'Kanal', 'Holzland', 'Wüste', 'Winterküste', 'Schwerlast', 'Meisterprüfung'];
 
   /* ---------- Sandbox ---------- */
   const CARS = ['van', 'truck', 'tipper', 'semi', 'ice', 'bus', 'tank', 'herd'], MATS = ['road', 'wood', 'steel', 'rope', 'push', 'pull'];
@@ -132,6 +135,6 @@
       return { li, cfg, beams };
     } catch (e) { return null; }
   }
-  Object.assign(LEVELS, { CARS, SAND, FLAGS, tidy, sandLevel, encode, decode });
+  Object.assign(LEVELS, { KAPITEL, CARS, SAND, FLAGS, tidy, sandLevel, encode, decode });
   if (typeof module !== 'undefined' && module.exports) module.exports = LEVELS; else root.LEVELS = LEVELS;
 })(typeof window !== 'undefined' ? window : this);

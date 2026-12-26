@@ -14,6 +14,7 @@ const mouse=async()=>{const p=await mk({viewport:{width:1100,height:700}});await
  const r=await px(p,1,0);await p.mouse.click(...r);ok('Antippen tauscht Material',await p.evaluate(()=>BRUECKE.state().beams.filter(b=>b[4]==='wood').length===3));await p.click('#undo');
  await p.click('#test');await p.waitForSelector('#result:not([hidden])',{timeout:25000});await p.waitForTimeout(900);ok('Level 1 geschafft',(await p.textContent('#rtitle')).includes('Geschafft'),await p.textContent('#rtext'));
  await p.reload();ok('Fortschritt nach Neuladen',(await p.textContent('#sum')).match(/^[123] von/),await p.textContent('#sum'));await p.click('#lv-steg');ok('Bauplan gespeichert',await n(p)===4);
+await p.click('#home');await p.click('#kap-9');ok('Kapitel wechseln',await p.locator('.card').count()===10&&(await p.textContent('.card:last-child')).includes('100. ')&&await p.locator('.card:disabled').count()===10);await p.click('#kap-0');await p.click('#lv-steg');
  await p.click('#clear');await p.click('#mat-wood');await drag([0,0],[2,0]);await p.click('#test');ok('Test ohne Straße abgelehnt',(await p.textContent('#toast')).includes('durchgehend'))};
 const touch=async()=>{const p=await mk({viewport:{width:390,height:780},hasTouch:true,isMobile:true});await p.tap('#go');await p.waitForTimeout(200);const cdp=await p.context().newCDPSession(p);
  const T=(type,...pts)=>cdp.send('Input.dispatchTouchEvent',{type,touchPoints:pts.map(([x,y],id)=>({x,y,id}))});

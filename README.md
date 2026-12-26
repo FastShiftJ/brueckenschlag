@@ -2,7 +2,7 @@
 
 Ein Physik-Bauspiel für den Browser von Fast-Shift_J Studios. Baue eine Brücke über die Schlucht, bleib im Budget und lass den Laster darüberfahren.
 
-- 15 Level mit bis zu 3 Sternen für gespartes Geld
+- 100 Level in 10 Kapiteln mit bis zu 3 Sternen für gespartes Geld
 - Laster, Bus, Eiswagen, Panzer und eine Elefantenherde, jeweils mit eigenem Gewicht
 - Straße, Holz, Stahl, Seile und Hydraulikzylinder, damit auch Zugbrücken, unter denen Schiffe durchfahren
 - Wind, Erdbeben und Hochwasser in den schweren Leveln
@@ -31,6 +31,7 @@ Repository herunterladen und `index.html` im Browser öffnen. Es gibt keinen Bui
 
 - `physik.js`: Physikkern, Materialien und Fahrzeuge
 - `level.js`: Level, Budgets, Sterngrenzen, geprüfte Baupläne, Sandbox und Brücken-Code
+- `level-mehr.js`: Level 16 bis 100
 - `spiel.js`, `stil.css`, `index.html`: Oberfläche, Zeichnung, Ton und Speichern
 
 ## Tests
@@ -38,7 +39,7 @@ Repository herunterladen und `index.html` im Browser öffnen. Es gibt keinen Bui
 Mit Node.js:
 
 ```bash
-node test/level-test.js      # alle 15 Level mit 3 Sternen schaffbar?
+node test/level-test.js      # alle 100 Level mit 3 Sternen schaffbar?
 node test/physik-test.js     # Kräfte, Ruhe, Zittern, Einstürze
 node test/bedienung-test.js  # Maus und Touch, braucht Playwright mit Chromium
 ```

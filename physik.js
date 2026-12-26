@@ -56,8 +56,8 @@
       { x: 0, y: 1.5, r: .4, m: .4 }, { x: -4.4, y: 1.5, r: .4, m: .4 }],
       links: [[0, 1, S], [1, 2, S], [2, 3, S], [3, 4, S], [5, 6, S], ...[0, 1, 2, 3, 4].flatMap(i => [[i, 5, 130], [i, 6, 130]])] },
     herd: { name: 'Elefantenherde', mass: 17, speed: 3.6, nodes: [[0, 5, 1], [-5, 5, 1], [-9.4, 2, .6], [-13, 5, 1]].flatMap(([x, t, k]) => [
-      { x, y: .3, r: .3, m: .08 * t / 17, wheel: 1 }, { x: x - 1.7 * k, y: .3, r: .3, m: .08 * t / 17, wheel: 1 },
-      { x, y: 1.9 * k, r: .4, m: .42 * t / 17 }, { x: x - 1.7 * k, y: 1.9 * k, r: .4, m: .42 * t / 17 }]),
+      { x, y: .3, r: .3, m: .22 * t / 17, wheel: 1 }, { x: x - 1.7 * k, y: .3, r: .3, m: .22 * t / 17, wheel: 1 },
+      { x, y: 1.9 * k, r: .4, m: .28 * t / 17 }, { x: x - 1.7 * k, y: 1.9 * k, r: .4, m: .28 * t / 17 }]),
       links: [0, 4, 8, 12].flatMap(i => [[0, 1, S / 2], [2, 3, S / 2], [0, 2, F / 2], [1, 3, F / 2], [0, 3, F / 2], [1, 2, F / 2]].map(l => [l[0] + i, l[1] + i, l[2]])) }
   };
 
@@ -208,7 +208,7 @@
       this.latch = 1;
       // Fahrzeug
       const V = VEHICLES[level.vehicle], x0 = opt.start == null ? -4 : opt.start;
-      this.vehicle = V; this.vStart = this.nodes.length;
+      this.who = (level.vehicle === 'herd' ? 'Die ' : 'Der ') + V.name; this.vehicle = V; this.vStart = this.nodes.length;
       const wheels = V.nodes.filter(n => n.wheel).length;
       for (const n of V.nodes) this.addNode(x0 + n.x, n.y + DECK - (n.wheel ? .012 : .012), n.m * V.mass, false, 'truck', n.r, n.wheel);
       this.links = V.links.map(([a, b, f]) => {
@@ -494,10 +494,10 @@
       this.back = back; this.frontX = front;
       const floor = min(0, this.R);
       if (back > this.W + 1.2 && low > this.R - .5) { this.state = 'won'; this.events.push({ type: 'won' }); this.motor = 1; return; }
-      if (low < max(this.water, floor - 9)) { this.fail('Der Laster ist abgestürzt'); return; }
+      if (low < max(this.water, floor - 9)) { this.fail(this.who + ' ist abgestürzt'); return; }
       if (this.t > this.go + 2.7) {
         if (front > this.lastX + .25) { this.lastX = front; this.stuck = 0; }
-        else if ((this.stuck += this.h) > 4) this.fail('Der Laster kommt nicht weiter');
+        else if ((this.stuck += this.h) > 4) this.fail(this.who + ' kommt nicht weiter');
       }
     }
     fail(why) { this.state = 'lost'; this.why = why; this.motor = 0; this.events.push({ type: 'lost' }); }

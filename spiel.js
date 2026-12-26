@@ -97,7 +97,9 @@ const SKIES = [
   { top: '#86c1cd', low: '#fde6c6', far: '#c3c4c4', mid: '#9d95a8', near: '#75657f', sun: '#fff6dc', grass: '#6d9a72' },
   { top: '#69b2d8', low: '#eef4e4', far: '#b3cbd3', mid: '#8fa0b3', near: '#6c6c87', sun: '#fffbe8', grass: '#6fa06f' },
   { top: '#8a86bd', low: '#ffc79c', far: '#d2a0a5', mid: '#9d7793', near: '#6f5376', sun: '#fff0c9', grass: '#7a8c67' },
-  { top: '#232650', low: '#8f75a5', far: '#6b5c8d', mid: '#52487a', near: '#3d3560', sun: '#f3efdf', grass: '#4c6f68', night: true }
+  { top: '#232650', low: '#8f75a5', far: '#6b5c8d', mid: '#52487a', near: '#3d3560', sun: '#f3efdf', grass: '#4c6f68', night: true },
+  { top: '#8fb6cf', low: '#f1f4f5', far: '#c9d6df', mid: '#a3b6c6', near: '#7b90a5', sun: '#ffffff', grass: '#f3f7f9', rock: '#4d5a70', lit: '#7688a0', dark: '#3c475b', pine: ['#dfe9ee', '#7d9aa3'] },
+  { top: '#e9a765', low: '#fbe9c0', far: '#dfa878', mid: '#c17f5e', near: '#96584c', sun: '#fff8dc', grass: '#d9a759', rock: '#7a4640', lit: '#a9685a', dark: '#5d3435', pine: ['#7f9157', '#5f6f42'] }
 ];
 const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const RAMP = (() => {
@@ -139,7 +141,7 @@ function pine(g, x, y, h, a, b) {
 }
 function ground(g, l, C) {
   g.save(); world2(g);
-  const solids = P.terrain(l), w = l.gap * CELL, R = (l.rise || 0) * CELL, n = C.night, rock = n ? '#33284a' : '#574056', lit = n ? '#50416b' : '#8a6673', dark = n ? '#271f3b' : '#43314a';
+  const solids = P.terrain(l), w = l.gap * CELL, R = (l.rise || 0) * CELL, n = C.night, rock = C.rock || (n ? '#33284a' : '#574056'), lit = C.lit || (n ? '#50416b' : '#8a6673'), dark = C.dark || (n ? '#271f3b' : '#43314a'), leaf = C.pine || (n ? ['#2f5553', '#24423f'] : ['#4c7d62', '#3a644f']);
   solids.forEach((s, k) => {
     const pts = s.pts.map(p => [p[0], -p[1]]), pillar = k > 2;
     g.save(); poly(g, pts); g.fillStyle = pillar ? '#a89a98' : rock; g.fill(); g.clip();
@@ -157,7 +159,7 @@ function ground(g, l, C) {
   });
   for (const [a, b, y, d] of [[-90, 0, 0, -1], [w, w + 90, R, 1]]) { // Wiese, Bäume, Asphalt
     g.fillStyle = C.grass; g.fillRect(a, -y - .16, b - a, .55); for (let i = 0; i < 60; i++) { const x = d < 0 ? -.4 - i * 1.1 : w + .4 + i * 1.1; g.beginPath(); g.arc(x, -y + .36, .3 + .12 * Math.sin(i * 7), 0, 7); g.fill(); }
-    for (let i = 0; i < 26; i++) { const x = (d < 0 ? -2.6 : w + 5.6) + d * (i * 2.1 + Math.sin(i * 9) * .9); pine(g, x, -y - .1, 3.2 + 1.7 * Math.abs(Math.sin(i * 3.7)), n ? '#2f5553' : '#4c7d62', n ? '#24423f' : '#3a644f'); }
+    for (let i = 0; i < 26; i++) { const x = (d < 0 ? -2.6 : w + 5.6) + d * (i * 2.1 + Math.sin(i * 9) * .9); pine(g, x, -y - .1, 3.2 + 1.7 * Math.abs(Math.sin(i * 3.7)), leaf[0], leaf[1]); }
     g.fillStyle = '#3a3340'; g.fillRect(a, -y - .16, b - a, .32); g.fillStyle = '#e9dccb'; for (let i = 0; i < 40; i++) g.fillRect(d < 0 ? -1.4 - i * 2 : w + .5 + i * 2, -y - .04, .9, .08);
   }
   for (const [tx, ty] of l.towers || []) { // Türme
@@ -452,15 +454,23 @@ const matUpdate = () => {
 const show = s => { screen = s; app.dataset.screen = s; $('result').hidden = $('marker').hidden = true; app.removeAttribute('data-replay'); replay = null; act = null; pinch = null; pointers.clear(); measure(); resetCam(); };
 const thumb = l => {
   const w = l.gap * 2, R = (l.rise || 0) * 2, top = Math.max(4.6, R + 3, ...l.anchors.map(a => a[1] * 2 + 1.5)), H2 = Math.max((w + 8) / 2.5, top + 6), y0 = -Math.max(top, H2 * .5);
-  const rock = SKIES[l.sky].night ? '#33284a' : '#574056', col = { road: '#33263d', wood: '#a35f24', steel: '#4d7a9c', rope: '#7a6440', push: '#a87c08', pull: '#23807a' };
+  const rock = SKIES[l.sky].rock || (SKIES[l.sky].night ? '#33284a' : '#574056'), col = { road: '#33263d', wood: '#a35f24', steel: '#4d7a9c', rope: '#7a6440', push: '#a87c08', pull: '#23807a' };
   return `<svg viewBox="${w / 2 - H2 * 1.25} ${y0} ${H2 * 2.5} ${H2}" preserveAspectRatio="xMidYMid slice"><path fill="#4f919b" d="M0 ${y0 + H2 - 1.6}h${w}v9H0z"/><path fill="${rock}" d="M-40 0H0V7L1.500 60H-40zM${w + 40} ${-R}H${w}V7L${w - 1.5} 60H${w + 40}z"/>${(l.pillars || []).map(p => `<path fill="#a89a98" d="M${p.x * 2 - .9} ${-p.top * 2}h1.800v60h-1.800z"/>`).join('')}${(l.towers || []).map(t => `<path fill="#8d7f8b" d="M${t[0] ? w : -1} ${-t[1] * 2}h1v${t[1] * 2}h-1z"/>`).join('')}${(save.builds[l.id] || []).map(b => `<path stroke="${col[b[4]]}" stroke-width="${b[4] === 'road' ? .6 : .42}" stroke-linecap="round" d="M${b[0] * 2} ${-b[1] * 2}L${b[2] * 2} ${-b[3] * 2}"/>`).join('')}</svg>`;
 };
+let chap = 0;
+const card = i => { const l = LEVELS[i]; const d = save.done[l.id], o = open(i); return `<button class="card ${SKIES[l.sky].night ? 'night' : ''}" id="lv-${l.id}" data-i="${i}" ${o ? '' : 'disabled'}>${thumb(l)}<div><b>${i + 1}. ${l.name}</b>${d ? `<span class="st" role="img" aria-label="${d.stars} Sterne">${stars(d.stars)}</span>` : `<small>${o ? P.VEHICLES[l.vehicle].name + ', ' + P.VEHICLES[l.vehicle].mass + ' t' + (hazards(l) ? ', ' + hazards(l) : '') : 'Noch gesperrt'}</small>`}</div></button>`; };
+const cards = () => { // ein Kapitel zeigt 10 Level
+  const got = k => LEVELS.slice(k * 10, k * 10 + 10).reduce((s, l) => s + (save.done[l.id] ? save.done[l.id].stars : 0), 0);
+  $('tabs').innerHTML = LEVELS.KAPITEL.map((n, k) => `<button id="kap-${k}" data-k="${k}" aria-pressed="${k === chap}">${n}<small>${k * 10 + 1} bis ${k * 10 + 10}, ${got(k)} von 30 Sternen</small></button>`).join('');
+  $('cards').innerHTML = LEVELS.map((l, i) => i).slice(chap * 10, chap * 10 + 10).map(card).join('');
+};
+const showTab = () => { const t = $('tabs'), b = $('kap-' + chap); t.scrollLeft = b.offsetLeft - t.offsetLeft - (t.clientWidth - b.offsetWidth) / 2; };
 const menu = () => {
-  stopTest(); show('menu'); const total = LEVELS.reduce((s, l) => s + (save.done[l.id] ? save.done[l.id].stars : 0), 0);
+  const from = screen === 'menu' ? -1 : li; stopTest(); show('menu'); const total = LEVELS.reduce((s, l) => s + (save.done[l.id] ? save.done[l.id].stars : 0), 0);
   $('sum').textContent = `${total} von ${LEVELS.length * 3} Sternen`;
   let nx = LEVELS.findIndex((l, i) => !save.done[l.id] && open(i)); if (nx < 0) nx = save.last;
   $('go').textContent = doneCount() ? `Weiter mit Level ${nx + 1}` : 'Spiel starten'; $('go').onclick = () => { audio(); enter(nx); };
-  $('cards').innerHTML = LEVELS.map((l, i) => { const d = save.done[l.id], o = open(i); return `<button class="card ${SKIES[l.sky].night ? 'night' : ''}" id="lv-${l.id}" data-i="${i}" ${o ? '' : 'disabled'}>${thumb(l)}<div><b>${i + 1}. ${l.name}</b>${d ? `<span class="st" role="img" aria-label="${d.stars} Sterne">${stars(d.stars)}</span>` : `<small>${o ? P.VEHICLES[l.vehicle].name + ', ' + P.VEHICLES[l.vehicle].mass + ' t' + (hazards(l) ? ', ' + hazards(l) : '') : 'Noch gesperrt'}</small>`}</div></button>`; }).join('');
+  chap = Math.floor((from >= 0 ? from : nx) / 10); cards(); showTab(); $('pick').scrollTop = 0;
   $('cfg').hidden = $('share').hidden = true; app.removeAttribute('data-sand'); attractOn();
 };
 const attractOn = () => { const l = LEVELS[5]; world = new P.World(l, l.plan); acc = 0; ts = 1; parts = []; if (calm) for (let i = 0; i < 480; i++) world.step(); resetCam(); };
@@ -556,6 +566,7 @@ const tick = dt => {
 const step = (a, b) => { if (!a.length || screen !== 'build') return; const e = a.pop(); b.push({ b: beams, c: L.sand }); if (e.c && e.c !== L.sand) setSand(e.c); setBeams(e.b); };
 const doUndo = () => step(undo, redo), doRedo = () => step(redo, undo);
 $('cards').onclick = e => { const b = e.target.closest('.card'); if (b && !b.disabled) { audio(); enter(+b.dataset.i); } };
+$('tabs').onclick = e => { const b = e.target.closest('button'); if (b) { const x = $('tabs').scrollLeft; chap = +b.dataset.k; cards(); $('tabs').scrollLeft = x; $('kap-' + chap).focus({ preventScroll: true }); } };
 $('mats').onclick = e => { const b = e.target.closest('.mat'); if (b) { mat = b.dataset.m; del = false; matUpdate(); $('mat-' + mat).focus({ preventScroll: true }); } };
 $('undo').onclick = doUndo; $('redo').onclick = doRedo; $('home').onclick = menu; $('test').onclick = startTest; $('stop').onclick = toBuild;
 $('del').onclick = () => { del = !del; sel = null; matUpdate(); };

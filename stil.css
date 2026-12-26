@@ -38,6 +38,9 @@ svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 #pickhead{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}
 #pickhead h2{font-size:26px}
 #sum{color:var(--dim)}
+#tabs{display:flex;gap:8px;overflow-x:auto;margin:0 calc(-1*max(16px,4vw)) 12px;padding:3px max(16px,4vw)}
+#tabs button{flex:none;background:var(--up);padding:6px 12px;display:grid;gap:3px;text-align:left;font-size:15px;white-space:nowrap}#tabs small{font-size:13px;font-weight:500;color:var(--dim)}
+#tabs button[aria-pressed=true]{background:var(--txt);color:var(--ink)}#tabs button[aria-pressed=true] small{color:#5d4a67}
 #cards{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
 .card{background:var(--up);padding:0;text-align:left;overflow:hidden;display:flex;flex-direction:column}
 .card:hover:not(:disabled){background:var(--line)}
